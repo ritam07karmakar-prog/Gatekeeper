@@ -176,7 +176,7 @@ function renderScorecard(data: PrPreset): void {
     traceIcon.className = "material-symbols-outlined text-label-lg text-dark-primary";
     traceIcon.textContent = "check_circle";
   } else {
-    card.style.borderColor = "#BA1A1A";
+    card.style.borderColor = "#a21e1eff";
     verdictBadge.className =
       "inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-error-container text-light-on-error-container border border-light-error";
     verdictIcon.textContent = "block";

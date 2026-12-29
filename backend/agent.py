@@ -38,7 +38,7 @@ def generate_gatekeeper_audit(
     """
     Audits a PR diff against BOTH business intent (Jira AC) and adversarial edge cases,
     returning a structured audit and a runnable pytest suite for the sandbox.
-    """
+    """  
     module_path = _to_python_module(filename)
 
     prompt = f"""
