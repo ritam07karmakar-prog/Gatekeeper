@@ -124,3 +124,104 @@
       html.dark .text-accent-rust {
         color: #FFB59D !important;
       }
+      /* Robot Mascot Animations */
+#scroll-robot-container {
+  will-change: transform, left;
+  transition: left 0.15s cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+#scroll-robot {
+  animation: robot-idle-bob 3s ease-in-out infinite alternate;
+}
+
+#robot-arm-wave {
+  transform-origin: 115px 105px;
+  animation: robot-wave 2.2s ease-in-out infinite alternate;
+}
+
+#robot-head {
+  transform-origin: 80px 100px;
+  animation: robot-head-sway 6s ease-in-out infinite alternate;
+}
+
+#robot-eyes-tracking {
+  will-change: transform;
+  transition: transform 0.08s ease-out;
+}
+
+/* Bobbing idle motion */
+@keyframes robot-idle-bob {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(-5px);
+  }
+}
+
+/* Arm waving motion */
+@keyframes robot-wave {
+  0% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(10deg);
+  }
+  50% {
+    transform: rotate(-4deg);
+  }
+  75% {
+    transform: rotate(12deg);
+  }
+  100% {
+    transform: rotate(2deg);
+  }
+}
+
+/* Gentle head sway */
+@keyframes robot-head-sway {
+  0% {
+    transform: rotate(-1.5deg);
+  }
+  100% {
+    transform: rotate(2deg);
+  }
+}
+
+/* When the robot walks/moves across screen */
+.robot-moving {
+  animation: robot-walk-bob 0.4s linear infinite !important;
+}
+
+@keyframes robot-walk-bob {
+  0%, 100% {
+    transform: translateY(0) rotate(1deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(-1deg);
+  }
+}
+
+/* Dark mode compatibility for the speech bubble */
+html.dark #robot-bubble {
+  background-color: #1F201C !important;
+  color: #E4E2DD !important;
+  border-color: #43493B !important;
+}
+html.dark #robot-bubble div {
+  background-color: #1F201C !important;
+  border-color: #43493B !important;
+}
+html.dark #robot-bubble div {
+  background-color: #1F201C !important;
+  border-color: #43493B !important;
+}
+
+/* Paste it here at the bottom of frontend/styles.css */
+#robot-svg {
+  filter:
+    drop-shadow(1px 0 0 #000)
+    drop-shadow(-1px 0 0 #000)
+    drop-shadow(0 1px 0 #000)
+    drop-shadow(0 -1px 0 #000);
+}
