@@ -1,0 +1,126 @@
+.material-symbols-outlined,
+      .material-symbols-rounded,
+      .material-symbols-sharp,
+      .material-icons {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        line-height: 1 !important;
+        box-sizing: content-box;
+        overflow: hidden;
+        white-space: nowrap;
+        direction: ltr;
+        vertical-align: middle;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      html {
+        scroll-behavior: smooth;
+      }
+      @keyframes gk-spin {
+        to { transform: rotate(360deg); }
+      }
+      .gk-spin {
+        animation: gk-spin 0.8s linear infinite;
+      }
+      .gk-line-fail {
+        display: inline-block;
+        width: 100%;
+        background: rgba(255, 180, 171, 0.12);
+        border-left: 2px solid #ffb4ab;
+        padding-left: 6px;
+        margin-left: -8px;
+      }
+      .gk-hero-tight {
+        padding-top: 40px;
+        padding-bottom: 32px;
+      }
+      @media (min-width: 768px) {
+        .gk-hero-tight h1 {
+          font-size: 56px;
+          line-height: 60px;
+        }
+      }
+      #risk-score-bar {
+        transition: width 600ms cubic-bezier(0.2, 0, 0, 1), background-color 250ms ease;
+      }
+      article[data-component-id="card-elevated"] {
+        transition: border-color 250ms ease, opacity 220ms ease;
+      }
+      figure img {
+        transition: transform 500ms cubic-bezier(0.2, 0, 0, 1);
+      }
+      figure:hover img {
+        transform: scale(1.02);
+      }
+      /* Smooth transition when toggling theme */
+      body, header, section, footer, article, input, button {
+        transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
+      }
+
+      /* Map existing light-* classes to your dark palette when html.dark is on */
+      html.dark,
+      html.dark body {
+        background-color: #131410 !important;
+        color: #E4E2DD !important;
+      }
+      html.dark .bg-light-surface,
+      html.dark .bg-light-background {
+        background-color: #131410 !important;
+      }
+      html.dark .bg-light-surface-container-low {
+        background-color: #1B1C18 !important;
+      }
+      html.dark .bg-light-surface-container {
+        background-color: #1F201C !important;
+      }
+      html.dark .bg-light-surface-container-lowest {
+        background-color: #0E0F0B !important;
+      }
+      html.dark .bg-light-surface-container-highest {
+        background-color: #353531 !important;
+      }
+      html.dark .text-light-on-surface,
+      html.dark .text-light-on-background {
+        color: #E4E2DD !important;
+      }
+      html.dark .text-light-on-surface-variant {
+        color: #C4C9B7 !important;
+      }
+      html.dark .border-light-outline-variant {
+        border-color: #43493B !important;
+      }
+      html.dark .border-light-outline {
+        border-color: #8D9383 !important;
+      }
+      html.dark .bg-light-primary {
+        background-color: #A9D477 !important;
+        border-color: #A9D477 !important;
+        color: #1E3700 !important;
+      }
+      html.dark .text-light-primary,
+      html.dark .stroke-light-primary {
+        color: #A9D477 !important;
+        stroke: #A9D477 !important;
+      }
+      html.dark .border-light-primary {
+        border-color: #A9D477 !important;
+      }
+      html.dark .bg-light-error-container {
+        background-color: #93000A !important;
+        color: #FFDAD6 !important;
+      }
+      html.dark .text-light-error {
+        color: #FFB4AB !important;
+      }
+      html.dark .bg-light-error {
+        background-color: #FFB4AB !important;
+      }
+      html.dark .bg-light-secondary-container {
+        background-color: #3C4C2A !important;
+        color: #A9BB90 !important;
+      }
+      html.dark .text-accent-rust {
+        color: #FFB59D !important;
+      }

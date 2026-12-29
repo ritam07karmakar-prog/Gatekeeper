@@ -247,28 +247,7 @@
       href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block"
       rel="stylesheet"
     />
-    <style>
-      .material-symbols-outlined,
-      .material-symbols-rounded,
-      .material-symbols-sharp,
-      .material-icons {
-        display: inline-block;
-        width: 1em;
-        height: 1em;
-        line-height: 1 !important;
-        box-sizing: content-box;
-        overflow: hidden;
-        white-space: nowrap;
-        direction: ltr;
-        vertical-align: middle;
-      }
-      [hidden] {
-        display: none !important;
-      }
-      html {
-        scroll-behavior: smooth;
-      }
-    </style>
+    <link rel="stylesheet" href="./styles.css" />
   </head>
   <body
     class="min-h-[1024px] bg-light-surface text-light-on-surface font-body antialiased selection:bg-light-secondary-container selection:text-light-on-secondary-container"
@@ -336,6 +315,15 @@
         </nav>
 
         <div class="flex items-center gap-gutter-sm">
+          <button
+            id="theme-toggle-btn"
+            type="button"
+            aria-label="Toggle dark mode"
+            title="Toggle dark mode"
+            class="inline-flex items-center justify-center w-9 h-9 rounded bg-light-surface-container text-light-on-surface border border-light-outline-variant hover:border-light-outline transition-colors"
+          >
+            <span id="theme-toggle-icon" class="material-symbols-outlined text-title-md" aria-hidden="true">dark_mode</span>
+          </button>
           <a
             href="#workbench"
             data-component-id="button-primary"
@@ -355,6 +343,9 @@
 
     <main>
       <!-- Hero Manifesto -->
+       <section
+        class="gk-hero-tight max-w-7xl mx-auto px-gutter-md md:px-page-margin pt-section pb-gutter-xl"
+      >
       <section
         class="max-w-7xl mx-auto px-gutter-md md:px-page-margin pt-section pb-gutter-xl"
       >
@@ -791,12 +782,23 @@
                       >sandbox://microvm-gk-8841</span
                     >
                   </div>
-                  <span
-                    id="trace-status-tag"
-                    class="font-mono text-mono-sm text-dark-error"
-                    data-design-text-token="mono-sm"
-                    >EXIT CODE 1</span
-                  >
+                  <div class="flex items-center gap-gutter-sm">
+  <button
+    id="copy-repro-btn"
+    type="button"
+    title="Copy reproducible test command"
+    class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-dark-surface-container-high text-dark-on-surface-variant hover:text-dark-on-surface border border-dark-outline-variant transition-colors text-mono-sm font-mono"
+  >
+    <span class="material-symbols-outlined text-[14px]" aria-hidden="true">content_copy</span>
+    <span id="copy-repro-label">Copy repro</span>
+  </button>
+  <span
+    id="trace-status-tag"
+    class="font-mono text-mono-sm text-dark-error"
+    data-design-text-token="mono-sm"
+    >EXIT CODE 1</span
+  >
+</div>
                 </div>
                 <pre
                   id="trace-code-pane"
@@ -1026,384 +1028,6 @@ Merge blocked before human code review.</code></pre>
     </footer>
 
     <!-- Interactive Preset & Command Bar Logic -->
-    <script>
-      (function () {
-        const PRESETS = {
-          104: {
-            url: "https://github.com/acme/billing-core/pull/104",
-            verdict: "BLOCKED",
-            passed: false,
-            meta: "acme/billing-core · PR #104 · python/pytest",
-            title: "ZeroDivisionError in billing_prorate.py",
-            summary:
-              "Unchecked division by active_cycle_days crashes invoice proration when an AI-refactored upgrade happens on the same day as cancellation.",
-            score: 88,
-            tier: "CRITICAL",
-            duration: "142ms",
-            testFile: "adversarial_pr_104_test.py",
-            sandboxId: "sandbox://microvm-gk-8841",
-            exitTag: "EXIT CODE 1",
-            testCode: `<span class="text-dark-on-surface-variant">1</span>  <span class="text-dark-primary">import</span> pytest\n<span class="text-dark-on-surface-variant">2</span>  <span class="text-dark-primary">from</span> billing.prorate <span class="text-dark-primary">import</span> calculate_credit\n<span class="text-dark-on-surface-variant">3</span>\n<span class="text-dark-on-surface-variant">4</span>  <span class="text-dark-tertiary">@pytest.mark.adversarial</span>\n<span class="text-dark-on-surface-variant">5</span>  <span class="text-dark-primary">def</span> test_same_day_cycle_proration():\n<span class="text-dark-on-surface-variant">6</span>      <span class="text-dark-on-surface-variant"># Edge case: 0-day billing cycle denominator</span>\n<span class="text-dark-on-surface-variant">7</span>      result = calculate_credit(\n<span class="text-dark-on-surface-variant">8</span>          plan_cents=<span class="text-dark-tertiary">4900</span>,\n<span class="text-dark-on-surface-variant">9</span>          used_days=<span class="text-dark-tertiary">0</span>,\n<span class="text-dark-on-surface-variant">10</span>         active_cycle_days=<span class="text-dark-tertiary">0</span>,\n<span class="text-dark-on-surface-variant">11</span>     )\n<span class="text-dark-on-surface-variant">12</span>     <span class="text-dark-primary">assert</span> result == <span class="text-dark-tertiary">0</span>`,
-            traceCode: `<span class="text-dark-on-surface-variant">$ pytest adversarial_pr_104_test.py --tb=short</span>\n<span class="text-dark-error">FAILED adversarial_pr_104_test.py::test_same_day_cycle_proration</span>\n______________________________________________________\nbilling/prorate.py:42: in calculate_credit\n    daily_rate = plan_cents / active_cycle_days\n<span class="text-dark-error">E   ZeroDivisionError: division by zero</span>\n------------------------------------------------------\n<span class="text-dark-tertiary">Gatekeeper Verdict:</span> 1 adversarial failure reproduced in 142ms.\nMerge blocked before human code review.`,
-          },
-          108: {
-            url: "https://github.com/acme/auth-gateway/pull/108",
-            verdict: "BLOCKED",
-            passed: false,
-            meta: "acme/auth-gateway · PR #108 · python/pytest",
-            title: "Unsanitized f-string SQL query in user_lookup()",
-            summary:
-              "Interpolating the org_slug query parameter directly into raw SQL allows boolean tautology injection to dump tenant records.",
-            score: 96,
-            tier: "CRITICAL",
-            duration: "164ms",
-            testFile: "adversarial_pr_108_sqli_test.py",
-            sandboxId: "sandbox://microvm-gk-8904",
-            exitTag: "EXIT CODE 1",
-            testCode: `<span class="text-dark-on-surface-variant">1</span>  <span class="text-dark-primary">import</span> pytest\n<span class="text-dark-on-surface-variant">2</span>  <span class="text-dark-primary">from</span> gateway.users <span class="text-dark-primary">import</span> find_tenant_admin\n<span class="text-dark-on-surface-variant">3</span>\n<span class="text-dark-on-surface-variant">4</span>  <span class="text-dark-tertiary">@pytest.mark.adversarial</span>\n<span class="text-dark-on-surface-variant">5</span>  <span class="text-dark-primary">def</span> test_sqli_tautology_payload(seeded_db):\n<span class="text-dark-on-surface-variant">6</span>      payload = <span class="text-dark-tertiary">"' OR '1'='1' --"</span>\n<span class="text-dark-on-surface-variant">7</span>      rows = find_tenant_admin(seeded_db, org_slug=payload)\n<span class="text-dark-on-surface-variant">8</span>      <span class="text-dark-primary">assert</span> len(rows) == <span class="text-dark-tertiary">0</span>`,
-            traceCode: `<span class="text-dark-on-surface-variant">$ pytest adversarial_pr_108_sqli_test.py --tb=short</span>\n<span class="text-dark-error">FAILED adversarial_pr_108_sqli_test.py::test_sqli_tautology_payload</span>\n______________________________________________________\ngateway/users.py:29: in find_tenant_admin\n    cursor.execute(f"SELECT * FROM admins WHERE org = '{org_slug}'")\n<span class="text-dark-error">E   AssertionError: expected 0 rows, got 14 cross-tenant rows</span>\n------------------------------------------------------\n<span class="text-dark-tertiary">Gatekeeper Verdict:</span> SQL injection exploit verified in 164ms.\nMerge blocked before human code review.`,
-          },
-          112: {
-            url: "https://github.com/acme/edge-cache/pull/112",
-            verdict: "PASSED",
-            passed: true,
-            meta: "acme/edge-cache · PR #112 · typescript/jest",
-            title: "Atomic LRU eviction with bounded TTL jitter",
-            summary:
-              "All 14 adversarial concurrency and negative-TTL boundary tests executed cleanly inside the isolated sandbox with zero state leaks.",
-            score: 12,
-            tier: "LOW RISK",
-            duration: "118ms",
-            testFile: "adversarial_pr_112.test.ts",
-            sandboxId: "sandbox://microvm-gk-8955",
-            exitTag: "EXIT CODE 0",
-            testCode: `<span class="text-dark-on-surface-variant">1</span>  <span class="text-dark-primary">import</span> { BoundedCache } <span class="text-dark-primary">from</span> <span class="text-dark-tertiary">'../src/cache'</span>;\n<span class="text-dark-on-surface-variant">2</span>\n<span class="text-dark-on-surface-variant">3</span>  test(<span class="text-dark-tertiary">'rejects negative TTL and zero-capacity writes'</span>, () =&gt; {\n<span class="text-dark-on-surface-variant">4</span>    <span class="text-dark-primary">const</span> cache = <span class="text-dark-primary">new</span> BoundedCache({ maxEntries: <span class="text-dark-tertiary">0</span> });\n<span class="text-dark-on-surface-variant">5</span>    cache.set(<span class="text-dark-tertiary">'k1'</span>, <span class="text-dark-tertiary">'v1'</span>, { ttlMs: <span class="text-dark-tertiary">-50</span> });\n<span class="text-dark-on-surface-variant">6</span>    expect(cache.get(<span class="text-dark-tertiary">'k1'</span>)).toBeUndefined();\n<span class="text-dark-on-surface-variant">7</span>    expect(cache.size).toBe(<span class="text-dark-tertiary">0</span>);\n<span class="text-dark-on-surface-variant">8</span>  });`,
-            traceCode: `<span class="text-dark-on-surface-variant">$ npx jest adversarial_pr_112.test.ts</span>\n<span class="text-dark-primary">PASS</span> src/__tests__/adversarial_pr_112.test.ts (118ms)\n  <span class="text-dark-primary">✓</span> rejects negative TTL and zero-capacity writes (4ms)\n  <span class="text-dark-primary">✓</span> prevents stampede on concurrent expired key reads (19ms)\n  <span class="text-dark-primary">✓</span> enforces maxEntries ceiling under burst load (22ms)\n\nTest Suites: <span class="text-dark-primary">1 passed</span>, 1 total\n<span class="text-dark-primary">Gatekeeper Verdict:</span> Safe for human review.`,
-          },
-        };
-
-        const urlInput = document.getElementById("pr-url-input");
-        const form = document.getElementById("pr-command-form");
-        const presetButtons = document.querySelectorAll(".preset-btn");
-
-        const verdictBadge = document.getElementById("verdict-badge");
-        const verdictIcon = document.getElementById("verdict-icon");
-        const verdictLabel = document.getElementById("verdict-label");
-        const prMetaTag = document.getElementById("pr-meta-tag");
-        const scorecardTitle = document.getElementById("scorecard-title");
-        const rootCauseSummary = document.getElementById("root-cause-summary");
-        const riskScoreValue = document.getElementById("risk-score-value");
-        const riskScoreBar = document.getElementById("risk-score-bar");
-        const riskTierLabel = document.getElementById("risk-tier-label");
-        const step4Time = document.getElementById("step-4-time");
-        const testFilename = document.getElementById("test-filename");
-        const sandboxId = document.getElementById("sandbox-id");
-        const traceStatusTag = document.getElementById("trace-status-tag");
-        const traceIcon = document.getElementById("trace-icon");
-        const testCodePane = document
-          .getElementById("test-code-pane")
-          .querySelector("code");
-        const traceCodePane = document
-          .getElementById("trace-code-pane")
-          .querySelector("code");
-
-        function renderPreset(id) {
-          const data = PRESETS[id] || PRESETS["104"];
-          urlInput.value = data.url;
-
-          presetButtons.forEach((btn) => {
-            const active = btn.getAttribute("data-preset") === id;
-            btn.setAttribute("aria-pressed", active ? "true" : "false");
-            if (active) {
-              btn.className =
-                "preset-btn inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-surface-container-lowest text-light-on-surface border border-light-primary transition-colors duration-state-change ease-state-change";
-            } else {
-              btn.className =
-                "preset-btn inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant hover:border-light-outline hover:text-light-on-surface transition-colors duration-state-change ease-state-change";
-            }
-          });
-
-          if (data.passed) {
-            verdictBadge.className =
-              "inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container border border-light-primary";
-            verdictIcon.textContent = "verified";
-            riskScoreValue.className =
-              "font-headline text-display-lg-mobile md:text-display-lg text-light-primary tabular-nums";
-            riskScoreBar.className = "h-full bg-light-primary";
-            riskTierLabel.className =
-              "font-mono text-mono-sm text-light-primary";
-            traceStatusTag.className =
-              "font-mono text-mono-sm text-dark-primary";
-            traceIcon.className =
-              "material-symbols-outlined text-label-lg text-dark-primary";
-            traceIcon.textContent = "check_circle";
-          } else {
-            verdictBadge.className =
-              "inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-error-container text-light-on-error-container border border-light-error";
-            verdictIcon.textContent = "block";
-            riskScoreValue.className =
-              "font-headline text-display-lg-mobile md:text-display-lg text-light-error tabular-nums";
-            riskScoreBar.className = "h-full bg-light-error";
-            riskTierLabel.className = "font-mono text-mono-sm text-light-error";
-            traceStatusTag.className = "font-mono text-mono-sm text-dark-error";
-            traceIcon.className =
-              "material-symbols-outlined text-label-lg text-dark-error";
-            traceIcon.textContent = "bug_report";
-          }
-
-          verdictLabel.textContent = data.verdict;
-          prMetaTag.textContent = data.meta;
-          scorecardTitle.textContent = data.title;
-          rootCauseSummary.textContent = data.summary;
-          riskScoreValue.textContent = String(data.score);
-          riskScoreBar.style.width = data.score + "%";
-          riskTierLabel.textContent = data.tier;
-          step4Time.textContent = data.duration;
-          testFilename.textContent = data.testFile;
-          sandboxId.textContent = data.sandboxId;
-          traceStatusTag.textContent = data.exitTag;
-          testCodePane.innerHTML = data.testCode;
-          traceCodePane.innerHTML = data.traceCode;
-        }
-
-        presetButtons.forEach((btn) => {
-          btn.addEventListener("click", () => {
-            renderPreset(btn.getAttribute("data-preset"));
-          });
-        });
-
-        form.addEventListener("submit", (e) => {
-          e.preventDefault();
-          const val = urlInput.value.trim();
-          if (val.includes("108")) {
-            renderPreset("108");
-          } else if (val.includes("112")) {
-            renderPreset("112");
-          } else {
-            renderPreset("104");
-          }
-        });
-      })();
-    </script>
-
-    <script>
-      const PR_PRESETS = {
-        104: {
-          url: "https://github.com",
-          verdict: "BLOCKED",
-          meta: "acme/billing-core · PR #104 · python/pytest",
-          title: "ZeroDivisionError in billing_prorate.py",
-          summary:
-            "Unchecked division by active_cycle_days crashes invoice proration when an AI-refactored upgrade happens on the same day as cancellation.",
-          score: 88,
-          tier: "CRITICAL",
-          times: ["14ms", "38ms", "92ms", "142ms"],
-          testFile: "adversarial_pr_104_test.py",
-          sandboxId: "sandbox://microvm-gk-8841",
-          exitTag: "EXIT CODE 1",
-          testCode: `1  import pytest
-      2  from billing.prorate import calculate_credit
-      3
-      4  @pytest.mark.adversarial
-      5  def test_same_day_cycle_proration():
-      6      # Edge case: 0-day billing cycle denominator
-      7      result = calculate_credit(
-      8          plan_cents=4900,
-      9          used_days=0,
-      10         active_cycle_days=0,
-      11     )
-      12     assert result == 0`,
-          traceCode: `$ pytest adversarial_pr_104_test.py --tb=short
-FAILED adversarial_pr_104_test.py::test_same_day_cycle_proration
-______________________________________________________
-billing/prorate.py:42: in calculate_credit
-    daily_rate = plan_cents / active_cycle_days
-E   ZeroDivisionError: division by zero
-------------------------------------------------------
-Gatekeeper Verdict: 1 adversarial failure reproduced in 142ms.
-Merge blocked before human code review.`,
-        },
-        108: {
-          url: "https://github.com",
-          verdict: "BLOCKED",
-          meta: "acme/auth-service · PR #108 · node/jest",
-          title: "SQL Injection via raw template string in auth_lookup.js",
-          summary:
-            "AI-generated query builder interpolates user email directly into SQL WHERE clause, bypassing parameterization and exposing user records.",
-          score: 94,
-          tier: "CRITICAL",
-          times: ["11ms", "29ms", "84ms", "118ms"],
-          testFile: "adversarial_pr_108.test.js",
-          sandboxId: "sandbox://microvm-gk-9102",
-          exitTag: "EXIT CODE 1",
-          testCode: `1  const { findUserByEmail } = require('./src/auth_lookup');
-2
-3  test('rejects boolean SQLi payload in email lookup', async () => {
-4    // Hostile payload attempting auth bypass
-5    const payload = "' OR '1'='1' --";
-6    const result = await findUserByEmail(payload);
-7    expect(result).toBeNull();
-8  });`,
-          traceCode: `$ npx jest adversarial_pr_108.test.js
-FAIL  ./adversarial_pr_108.test.js
-  ✕ rejects boolean SQLi payload in email lookup (34 ms)
-
-  expect(received).toBeNull()
-  Received: {"id": 1, "email": "admin@acme.io", "role": "SUPERADMIN"}
-------------------------------------------------------
-Gatekeeper Verdict: Unauthorized row leak reproduced in 118ms.
-Merge blocked before human code review.`,
-        },
-        112: {
-          url: "https://github.com",
-          verdict: "PASSED",
-          meta: "acme/edge-cache · PR #112 · typescript/jest",
-          title: "Idempotent retry backoff verified in cache_sync.ts",
-          summary:
-            "All 6 adversarial boundary tests (zero TTL, concurrent bursts, null payloads, and timeout jitter) executed cleanly with zero regressions.",
-          score: 12,
-          tier: "LOW RISK",
-          times: ["9ms", "24ms", "76ms", "165ms"],
-          testFile: "adversarial_pr_112.test.ts",
-          sandboxId: "sandbox://microvm-gk-9450",
-          exitTag: "EXIT CODE 0",
-          testCode: `1  import { syncCacheWithRetry } from './src/cache_sync';
-2
-3  test('handles zero TTL and concurrent burst safely', async () => {
-4    const calls = Array.from({ length: 25 }, () =>
-5      syncCacheWithRetry('session:key', null, { ttlMs: 0 })
-6    );
-7    const results = await Promise.all(calls);
-8    expect(results.every(r => r.status === 'SKIPPED')).toBe(true);
-9  });`,
-          traceCode: `$ npx jest adversarial_pr_112.test.ts
-PASS  ./adversarial_pr_112.test.ts
-  ✓ handles zero TTL and concurrent burst safely (41 ms)
-  ✓ enforces exponential backoff cap under 500ms (19 ms)
-------------------------------------------------------
-Gatekeeper Verdict: 6/6 adversarial tests passed in 165ms.
-Safe for human review.`,
-        },
-      };
-
-      function renderScorecard(data) {
-        const isBlocked = data.verdict === "BLOCKED";
-
-        document.getElementById("pr-url-input").value = data.url;
-        document.getElementById("pr-meta-tag").textContent = data.meta;
-        document.getElementById("scorecard-title").textContent = data.title;
-        document.getElementById("root-cause-summary").textContent =
-          data.summary;
-        document.getElementById("risk-score-value").textContent = data.score;
-        document.getElementById("risk-tier-label").textContent = data.tier;
-        document.getElementById("test-filename").textContent = data.testFile;
-        document.getElementById("sandbox-id").textContent = data.sandboxId;
-        document.getElementById("trace-status-tag").textContent = data.exitTag;
-        document.getElementById("test-code-pane").textContent = data.testCode;
-        document.getElementById("trace-code-pane").textContent = data.traceCode;
-
-        // Update Verdict Badge & Risk Colors
-        const badge = document.getElementById("verdict-badge");
-        const icon = document.getElementById("verdict-icon");
-        const label = document.getElementById("verdict-label");
-        const scoreVal = document.getElementById("risk-score-value");
-        const scoreBar = document.getElementById("risk-score-bar");
-        const tierLabel = document.getElementById("risk-tier-label");
-        const traceIcon = document.getElementById("trace-icon");
-        const traceTag = document.getElementById("trace-status-tag");
-
-        label.textContent = data.verdict;
-        icon.textContent = isBlocked ? "block" : "verified";
-        scoreBar.style.width = `${data.score}%`;
-
-        if (isBlocked) {
-          badge.className =
-            "inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-error-container text-light-on-error-container border border-light-error";
-          scoreVal.className =
-            "font-headline text-display-lg-mobile md:text-display-lg text-light-error tabular-nums";
-          scoreBar.className =
-            "h-full bg-light-error transition-all duration-300";
-          tierLabel.className = "font-mono text-mono-sm text-light-error";
-          traceIcon.textContent = "bug_report";
-          traceIcon.className =
-            "material-symbols-outlined text-label-lg text-dark-error";
-          traceTag.className = "font-mono text-mono-sm text-dark-error";
-        } else {
-          badge.className =
-            "inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container border border-light-primary";
-          scoreVal.className =
-            "font-headline text-display-lg-mobile md:text-display-lg text-light-primary tabular-nums";
-          scoreBar.className =
-            "h-full bg-light-primary transition-all duration-300";
-          tierLabel.className = "font-mono text-mono-sm text-light-primary";
-          traceIcon.textContent = "check_circle";
-          traceIcon.className =
-            "material-symbols-outlined text-label-lg text-dark-primary";
-          traceTag.className = "font-mono text-mono-sm text-dark-primary";
-        }
-      }
-
-      function runPipelineAnimation(presetKey) {
-        const data = PR_PRESETS[presetKey] || PR_PRESETS["104"];
-        const nodes = document.querySelectorAll(".pipeline-node");
-
-        // Highlight active preset button
-        document.querySelectorAll(".preset-btn").forEach((btn) => {
-          const active = btn.dataset.preset === presetKey;
-          btn.setAttribute("aria-pressed", active ? "true" : "false");
-          btn.className = active
-            ? "preset-btn inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-surface-container-lowest text-light-on-surface border border-light-primary transition-colors duration-state-change ease-state-change"
-            : "preset-btn inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant hover:border-light-outline hover:text-light-on-surface transition-colors duration-state-change ease-state-change";
-        });
-
-        // Reset all 4 pipeline steps to pending
-        nodes.forEach((node) => {
-          node.classList.remove("border-light-primary");
-          node.classList.add("border-light-outline-variant", "opacity-50");
-          node.querySelector(".material-symbols-outlined").textContent =
-            "hourglass_empty";
-          node.querySelector(".tabular-nums").textContent = "...";
-        });
-
-        // Animate each step sequentially
-        nodes.forEach((node, idx) => {
-          setTimeout(
-            () => {
-              node.classList.remove(
-                "border-light-outline-variant",
-                "opacity-50",
-              );
-              node.classList.add("border-light-primary");
-              node.querySelector(".material-symbols-outlined").textContent =
-                "check_circle";
-              node.querySelector(".tabular-nums").textContent = data.times[idx];
-
-              if (idx === nodes.length - 1) {
-                renderScorecard(data);
-              }
-            },
-            (idx + 1) * 180,
-          );
-        });
-      }
-
-      // Attach click handlers to the 3 sample PR pills
-      document.querySelectorAll(".preset-btn").forEach((btn) => {
-        btn.addEventListener("click", () =>
-          runPipelineAnimation(btn.dataset.preset),
-        );
-      });
-
-      // Handle manual form submit ("Verify Pull Request" button)
-      document
-        .getElementById("pr-command-form")
-        .addEventListener("submit", (e) => {
-          e.preventDefault();
-          const inputUrl = document.getElementById("pr-url-input").value;
-          if (inputUrl.includes("108")) runPipelineAnimation("108");
-          else if (inputUrl.includes("112")) runPipelineAnimation("112");
-          else runPipelineAnimation("104");
-        });
-    </script>
+    <script type="module" src="./app.ts"></script>
   </body>
 </html>
