@@ -1185,5 +1185,225 @@ Merge blocked before human code review.</code></pre>
         });
       })();
     </script>
+
+    <script>
+      const PR_PRESETS = {
+        104: {
+          url: "https://github.com",
+          verdict: "BLOCKED",
+          meta: "acme/billing-core · PR #104 · python/pytest",
+          title: "ZeroDivisionError in billing_prorate.py",
+          summary:
+            "Unchecked division by active_cycle_days crashes invoice proration when an AI-refactored upgrade happens on the same day as cancellation.",
+          score: 88,
+          tier: "CRITICAL",
+          times: ["14ms", "38ms", "92ms", "142ms"],
+          testFile: "adversarial_pr_104_test.py",
+          sandboxId: "sandbox://microvm-gk-8841",
+          exitTag: "EXIT CODE 1",
+          testCode: `1  import pytest
+      2  from billing.prorate import calculate_credit
+      3
+      4  @pytest.mark.adversarial
+      5  def test_same_day_cycle_proration():
+      6      # Edge case: 0-day billing cycle denominator
+      7      result = calculate_credit(
+      8          plan_cents=4900,
+      9          used_days=0,
+      10         active_cycle_days=0,
+      11     )
+      12     assert result == 0`,
+          traceCode: `$ pytest adversarial_pr_104_test.py --tb=short
+FAILED adversarial_pr_104_test.py::test_same_day_cycle_proration
+______________________________________________________
+billing/prorate.py:42: in calculate_credit
+    daily_rate = plan_cents / active_cycle_days
+E   ZeroDivisionError: division by zero
+------------------------------------------------------
+Gatekeeper Verdict: 1 adversarial failure reproduced in 142ms.
+Merge blocked before human code review.`,
+        },
+        108: {
+          url: "https://github.com",
+          verdict: "BLOCKED",
+          meta: "acme/auth-service · PR #108 · node/jest",
+          title: "SQL Injection via raw template string in auth_lookup.js",
+          summary:
+            "AI-generated query builder interpolates user email directly into SQL WHERE clause, bypassing parameterization and exposing user records.",
+          score: 94,
+          tier: "CRITICAL",
+          times: ["11ms", "29ms", "84ms", "118ms"],
+          testFile: "adversarial_pr_108.test.js",
+          sandboxId: "sandbox://microvm-gk-9102",
+          exitTag: "EXIT CODE 1",
+          testCode: `1  const { findUserByEmail } = require('./src/auth_lookup');
+2
+3  test('rejects boolean SQLi payload in email lookup', async () => {
+4    // Hostile payload attempting auth bypass
+5    const payload = "' OR '1'='1' --";
+6    const result = await findUserByEmail(payload);
+7    expect(result).toBeNull();
+8  });`,
+          traceCode: `$ npx jest adversarial_pr_108.test.js
+FAIL  ./adversarial_pr_108.test.js
+  ✕ rejects boolean SQLi payload in email lookup (34 ms)
+
+  expect(received).toBeNull()
+  Received: {"id": 1, "email": "admin@acme.io", "role": "SUPERADMIN"}
+------------------------------------------------------
+Gatekeeper Verdict: Unauthorized row leak reproduced in 118ms.
+Merge blocked before human code review.`,
+        },
+        112: {
+          url: "https://github.com",
+          verdict: "PASSED",
+          meta: "acme/edge-cache · PR #112 · typescript/jest",
+          title: "Idempotent retry backoff verified in cache_sync.ts",
+          summary:
+            "All 6 adversarial boundary tests (zero TTL, concurrent bursts, null payloads, and timeout jitter) executed cleanly with zero regressions.",
+          score: 12,
+          tier: "LOW RISK",
+          times: ["9ms", "24ms", "76ms", "165ms"],
+          testFile: "adversarial_pr_112.test.ts",
+          sandboxId: "sandbox://microvm-gk-9450",
+          exitTag: "EXIT CODE 0",
+          testCode: `1  import { syncCacheWithRetry } from './src/cache_sync';
+2
+3  test('handles zero TTL and concurrent burst safely', async () => {
+4    const calls = Array.from({ length: 25 }, () =>
+5      syncCacheWithRetry('session:key', null, { ttlMs: 0 })
+6    );
+7    const results = await Promise.all(calls);
+8    expect(results.every(r => r.status === 'SKIPPED')).toBe(true);
+9  });`,
+          traceCode: `$ npx jest adversarial_pr_112.test.ts
+PASS  ./adversarial_pr_112.test.ts
+  ✓ handles zero TTL and concurrent burst safely (41 ms)
+  ✓ enforces exponential backoff cap under 500ms (19 ms)
+------------------------------------------------------
+Gatekeeper Verdict: 6/6 adversarial tests passed in 165ms.
+Safe for human review.`,
+        },
+      };
+
+      function renderScorecard(data) {
+        const isBlocked = data.verdict === "BLOCKED";
+
+        document.getElementById("pr-url-input").value = data.url;
+        document.getElementById("pr-meta-tag").textContent = data.meta;
+        document.getElementById("scorecard-title").textContent = data.title;
+        document.getElementById("root-cause-summary").textContent =
+          data.summary;
+        document.getElementById("risk-score-value").textContent = data.score;
+        document.getElementById("risk-tier-label").textContent = data.tier;
+        document.getElementById("test-filename").textContent = data.testFile;
+        document.getElementById("sandbox-id").textContent = data.sandboxId;
+        document.getElementById("trace-status-tag").textContent = data.exitTag;
+        document.getElementById("test-code-pane").textContent = data.testCode;
+        document.getElementById("trace-code-pane").textContent = data.traceCode;
+
+        // Update Verdict Badge & Risk Colors
+        const badge = document.getElementById("verdict-badge");
+        const icon = document.getElementById("verdict-icon");
+        const label = document.getElementById("verdict-label");
+        const scoreVal = document.getElementById("risk-score-value");
+        const scoreBar = document.getElementById("risk-score-bar");
+        const tierLabel = document.getElementById("risk-tier-label");
+        const traceIcon = document.getElementById("trace-icon");
+        const traceTag = document.getElementById("trace-status-tag");
+
+        label.textContent = data.verdict;
+        icon.textContent = isBlocked ? "block" : "verified";
+        scoreBar.style.width = `${data.score}%`;
+
+        if (isBlocked) {
+          badge.className =
+            "inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-error-container text-light-on-error-container border border-light-error";
+          scoreVal.className =
+            "font-headline text-display-lg-mobile md:text-display-lg text-light-error tabular-nums";
+          scoreBar.className =
+            "h-full bg-light-error transition-all duration-300";
+          tierLabel.className = "font-mono text-mono-sm text-light-error";
+          traceIcon.textContent = "bug_report";
+          traceIcon.className =
+            "material-symbols-outlined text-label-lg text-dark-error";
+          traceTag.className = "font-mono text-mono-sm text-dark-error";
+        } else {
+          badge.className =
+            "inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container border border-light-primary";
+          scoreVal.className =
+            "font-headline text-display-lg-mobile md:text-display-lg text-light-primary tabular-nums";
+          scoreBar.className =
+            "h-full bg-light-primary transition-all duration-300";
+          tierLabel.className = "font-mono text-mono-sm text-light-primary";
+          traceIcon.textContent = "check_circle";
+          traceIcon.className =
+            "material-symbols-outlined text-label-lg text-dark-primary";
+          traceTag.className = "font-mono text-mono-sm text-dark-primary";
+        }
+      }
+
+      function runPipelineAnimation(presetKey) {
+        const data = PR_PRESETS[presetKey] || PR_PRESETS["104"];
+        const nodes = document.querySelectorAll(".pipeline-node");
+
+        // Highlight active preset button
+        document.querySelectorAll(".preset-btn").forEach((btn) => {
+          const active = btn.dataset.preset === presetKey;
+          btn.setAttribute("aria-pressed", active ? "true" : "false");
+          btn.className = active
+            ? "preset-btn inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-surface-container-lowest text-light-on-surface border border-light-primary transition-colors duration-state-change ease-state-change"
+            : "preset-btn inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant hover:border-light-outline hover:text-light-on-surface transition-colors duration-state-change ease-state-change";
+        });
+
+        // Reset all 4 pipeline steps to pending
+        nodes.forEach((node) => {
+          node.classList.remove("border-light-primary");
+          node.classList.add("border-light-outline-variant", "opacity-50");
+          node.querySelector(".material-symbols-outlined").textContent =
+            "hourglass_empty";
+          node.querySelector(".tabular-nums").textContent = "...";
+        });
+
+        // Animate each step sequentially
+        nodes.forEach((node, idx) => {
+          setTimeout(
+            () => {
+              node.classList.remove(
+                "border-light-outline-variant",
+                "opacity-50",
+              );
+              node.classList.add("border-light-primary");
+              node.querySelector(".material-symbols-outlined").textContent =
+                "check_circle";
+              node.querySelector(".tabular-nums").textContent = data.times[idx];
+
+              if (idx === nodes.length - 1) {
+                renderScorecard(data);
+              }
+            },
+            (idx + 1) * 180,
+          );
+        });
+      }
+
+      // Attach click handlers to the 3 sample PR pills
+      document.querySelectorAll(".preset-btn").forEach((btn) => {
+        btn.addEventListener("click", () =>
+          runPipelineAnimation(btn.dataset.preset),
+        );
+      });
+
+      // Handle manual form submit ("Verify Pull Request" button)
+      document
+        .getElementById("pr-command-form")
+        .addEventListener("submit", (e) => {
+          e.preventDefault();
+          const inputUrl = document.getElementById("pr-url-input").value;
+          if (inputUrl.includes("108")) runPipelineAnimation("108");
+          else if (inputUrl.includes("112")) runPipelineAnimation("112");
+          else runPipelineAnimation("104");
+        });
+    </script>
   </body>
 </html>
