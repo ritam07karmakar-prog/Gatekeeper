@@ -1,130 +1,422 @@
-.material-symbols-outlined,
-      .material-symbols-rounded,
-      .material-symbols-sharp,
-      .material-icons {
-        display: inline-block;
-        width: 1em;
-        height: 1em;
-        line-height: 1 !important;
-        box-sizing: content-box;
-        overflow: hidden;
-        white-space: nowrap;
-        direction: ltr;
-        vertical-align: middle;
-      }
-      [hidden] {
-        display: none !important;
-      }
-      html {
-        scroll-behavior: smooth;
-      }
-      @keyframes gk-spin {
-        to { transform: rotate(360deg); }
-      }
-      .gk-spin {
-        animation: gk-spin 0.8s linear infinite;
-      }
-      .gk-line-fail {
-        display: inline-block;
-        width: 100%;
-        background: rgba(255, 180, 171, 0.12);
-        border-left: 2px solid #ffb4ab;
-        padding-left: 6px;
-        margin-left: -8px;
-      }
-      .gk-hero-tight {
-        padding-top: 40px;
-        padding-bottom: 32px;
-      }
-      @media (min-width: 768px) {
-        .gk-hero-tight h1 {
-          font-size: 56px;
-          line-height: 60px;
-        }
-      }
-      #risk-score-bar {
-        transition: width 600ms cubic-bezier(0.2, 0, 0, 1), background-color 250ms ease;
-      }
-      article[data-component-id="card-elevated"] {
-        transition: border-color 250ms ease, opacity 220ms ease;
-      }
-      figure img {
-        transition: transform 500ms cubic-bezier(0.2, 0, 0, 1);
-      }
-      figure:hover img {
-        transform: scale(1.02);
-      }
-      /* Smooth transition when toggling theme */
-      body, header, section, footer, article, input, button {
-        transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
-      }
+/* ==========================================================================
+   Gatekeeper — Polished Stylesheet
+   Editorial cream / olive / terracotta theme with refined dark mode
+   ========================================================================== */
 
-      /* Map existing light-* classes to your dark palette when html.dark is on */
-      html.dark,
-      html.dark body {
-        background-color: #131410 !important;
-        color: #E4E2DD !important;
-      }
-      html.dark .bg-light-surface,
-      html.dark .bg-light-background {
-        background-color: #131410 !important;
-      }
-      html.dark .bg-light-surface-container-low {
-        background-color: #1B1C18 !important;
-      }
-      html.dark .bg-light-surface-container {
-        background-color: #1F201C !important;
-      }
-      html.dark .bg-light-surface-container-lowest {
-        background-color: #0E0F0B !important;
-      }
-      html.dark .bg-light-surface-container-highest {
-        background-color: #353531 !important;
-      }
-      html.dark .text-light-on-surface,
-      html.dark .text-light-on-background {
-        color: #E4E2DD !important;
-      }
-      html.dark .text-light-on-surface-variant {
-        color: #C4C9B7 !important;
-      }
-      html.dark .border-light-outline-variant {
-        border-color: #43493B !important;
-      }
-      html.dark .border-light-outline {
-        border-color: #8D9383 !important;
-      }
-      html.dark .bg-light-primary {
-        background-color: #A9D477 !important;
-        border-color: #A9D477 !important;
-        color: #1E3700 !important;
-      }
-      html.dark .text-light-primary,
-      html.dark .stroke-light-primary {
-        color: #A9D477 !important;
-        stroke: #A9D477 !important;
-      }
-      html.dark .border-light-primary {
-        border-color: #A9D477 !important;
-      }
-      html.dark .bg-light-error-container {
-        background-color: #93000A !important;
-        color: #FFDAD6 !important;
-      }
-      html.dark .text-light-error {
-        color: #FFB4AB !important;
-      }
-      html.dark .bg-light-error {
-        background-color: #FFB4AB !important;
-      }
-      html.dark .bg-light-secondary-container {
-        background-color: #3C4C2A !important;
-        color: #A9BB90 !important;
-      }
-      html.dark .text-accent-rust {
-        color: #FFB59D !important;
-      }
-      /* Robot Mascot Animations */
+/* --------------------------------------------------------------------------
+   Base & Utility
+   -------------------------------------------------------------------------- */
+html {
+  scroll-behavior: smooth;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  background-image: radial-gradient(
+    rgba(63, 98, 18, 0.045) 1px,
+    transparent 1px
+  );
+  background-size: 24px 24px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.material-symbols-outlined,
+.material-symbols-rounded,
+.material-symbols-sharp,
+.material-icons {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+/* Smooth theme transition on structural surfaces */
+body,
+header,
+section,
+footer,
+article,
+input,
+button,
+.pipeline-node {
+  transition:
+    background-color 200ms ease,
+    color 200ms ease,
+    border-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+/* Consistent accessible focus ring */
+:where(a, button, input, [tabindex]):focus-visible {
+  outline: 2px solid #2a4900;
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   Header & Navigation
+   -------------------------------------------------------------------------- */
+header {
+  background-color: rgba(251, 249, 243, 0.88) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+header nav a {
+  position: relative;
+  padding-block: 2px;
+}
+
+header nav a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  width: 100%;
+  height: 1.5px;
+  background-color: #2a4900;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+header nav a:hover::after,
+header nav a:focus-visible::after {
+  transform: scaleX(1);
+}
+
+/* --------------------------------------------------------------------------
+   Hero
+   -------------------------------------------------------------------------- */
+.gk-hero-tight {
+  padding-top: 40px;
+  padding-bottom: 32px;
+}
+
+@media (min-width: 768px) {
+  .gk-hero-tight h1 {
+    font-size: 56px;
+    line-height: 60px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Workbench, Pipeline & Interactive Controls
+   -------------------------------------------------------------------------- */
+#workbench > div {
+  box-shadow: 0 1px 2px rgba(27, 28, 24, 0.04), 0 12px 32px rgba(27, 28, 24, 0.05);
+}
+
+.preset-btn {
+  cursor: pointer;
+  transition:
+    transform 120ms ease-out,
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.preset-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(27, 28, 24, 0.06);
+}
+
+.preset-btn:active {
+  transform: translateY(0);
+}
+
+.preset-btn[aria-pressed="true"] {
+  box-shadow: 0 1px 4px rgba(42, 73, 0, 0.14);
+}
+
+#run-verify-btn {
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(42, 73, 0, 0.2);
+  transition:
+    transform 120ms ease-out,
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+#run-verify-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(42, 73, 0, 0.22);
+}
+
+#run-verify-btn:active {
+  transform: translateY(0);
+  box-shadow: 0 1px 2px rgba(42, 73, 0, 0.2);
+}
+
+#pr-url-input {
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 200ms ease;
+}
+
+#pr-url-input:focus {
+  box-shadow: 0 0 0 3px rgba(42, 73, 0, 0.12);
+}
+
+.pipeline-node {
+  transition:
+    border-color 200ms ease,
+    opacity 200ms ease,
+    background-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+@keyframes gk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.gk-spin {
+  animation: gk-spin 0.8s linear infinite;
+}
+
+/* --------------------------------------------------------------------------
+   PR Trust Scorecard & Code Panes
+   -------------------------------------------------------------------------- */
+article[data-component-id="card-elevated"] {
+  box-shadow: 0 2px 6px rgba(27, 28, 24, 0.05), 0 10px 28px rgba(27, 28, 24, 0.06);
+  transition:
+    border-color 250ms ease,
+    box-shadow 250ms ease,
+    opacity 220ms ease,
+    background-color 200ms ease;
+}
+
+#risk-score-bar {
+  border-radius: 9999px;
+  transition: width 600ms cubic-bezier(0.2, 0, 0, 1), background-color 250ms ease;
+}
+
+#test-code-pane,
+#trace-code-pane {
+  line-height: 1.65;
+  tab-size: 2;
+  scrollbar-width: thin;
+  scrollbar-color: #43493b #0e0f0b;
+}
+
+#test-code-pane::-webkit-scrollbar,
+#trace-code-pane::-webkit-scrollbar {
+  height: 7px;
+  width: 7px;
+}
+
+#test-code-pane::-webkit-scrollbar-track,
+#trace-code-pane::-webkit-scrollbar-track {
+  background: #0e0f0b;
+}
+
+#test-code-pane::-webkit-scrollbar-thumb,
+#trace-code-pane::-webkit-scrollbar-thumb {
+  background-color: #43493b;
+  border-radius: 9999px;
+}
+
+#test-code-pane::-webkit-scrollbar-thumb:hover,
+#trace-code-pane::-webkit-scrollbar-thumb:hover {
+  background-color: #656d5b;
+}
+
+.gk-line-fail {
+  display: inline-block;
+  width: calc(100% + 16px);
+  background: linear-gradient(
+    90deg,
+    rgba(255, 180, 171, 0.16) 0%,
+    rgba(255, 180, 171, 0.05) 100%
+  );
+  border-left: 2px solid #ffb4ab;
+  padding: 1px 8px 1px 6px;
+  margin-left: -8px;
+  border-radius: 0 2px 2px 0;
+}
+
+#copy-repro-btn {
+  cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+#copy-repro-btn:hover {
+  border-color: #8d9383;
+}
+
+/* --------------------------------------------------------------------------
+   Showcase Imagery & Cards
+   -------------------------------------------------------------------------- */
+figure {
+  box-shadow: 0 2px 10px rgba(27, 28, 24, 0.05), 0 14px 34px rgba(27, 28, 24, 0.06);
+  transition: box-shadow 250ms ease, border-color 250ms ease;
+}
+
+figure:hover {
+  box-shadow: 0 4px 14px rgba(27, 28, 24, 0.08), 0 18px 40px rgba(27, 28, 24, 0.09);
+}
+
+figure img {
+  transition: transform 500ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+figure:hover img {
+  transform: scale(1.02);
+}
+
+/* --------------------------------------------------------------------------
+   Dark Mode Theme Mapping (html.dark)
+   -------------------------------------------------------------------------- */
+html.dark,
+html.dark body {
+  background-color: #131410 !important;
+  color: #e4e2dd !important;
+}
+
+html.dark body {
+  background-image: radial-gradient(
+    rgba(169, 212, 119, 0.045) 1px,
+    transparent 1px
+  );
+}
+
+html.dark header {
+  background-color: rgba(19, 20, 16, 0.88) !important;
+}
+
+html.dark header nav a::after {
+  background-color: #a9d477;
+}
+
+html.dark :where(a, button, input, [tabindex]):focus-visible {
+  outline-color: #a9d477;
+}
+
+html.dark #pr-url-input:focus {
+  box-shadow: 0 0 0 3px rgba(169, 212, 119, 0.16);
+}
+
+html.dark #workbench > div,
+html.dark article[data-component-id="card-elevated"],
+html.dark figure {
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28), 0 14px 34px rgba(0, 0, 0, 0.24);
+}
+
+html.dark .bg-light-surface,
+html.dark .bg-light-background {
+  background-color: #131410 !important;
+}
+
+html.dark .bg-light-surface-container-low {
+  background-color: #1b1c18 !important;
+}
+
+html.dark .bg-light-surface-container {
+  background-color: #1f201c !important;
+}
+
+html.dark .bg-light-surface-container-lowest {
+  background-color: #0e0f0b !important;
+}
+
+html.dark .bg-light-surface-container-high {
+  background-color: #2a2a27 !important;
+}
+
+html.dark .bg-light-surface-container-highest {
+  background-color: #353531 !important;
+}
+
+html.dark .text-light-on-surface,
+html.dark .text-light-on-background {
+  color: #e4e2dd !important;
+}
+
+html.dark .text-light-on-surface-variant {
+  color: #c4c9b7 !important;
+}
+
+html.dark .border-light-outline-variant {
+  border-color: #43493b !important;
+}
+
+html.dark .border-light-outline {
+  border-color: #8d9383 !important;
+}
+
+html.dark .bg-light-primary {
+  background-color: #a9d477 !important;
+  border-color: #a9d477 !important;
+  color: #1e3700 !important;
+}
+
+html.dark .bg-light-primary:hover {
+  background-color: #b7de8a !important;
+  border-color: #b7de8a !important;
+}
+
+html.dark .text-light-on-primary {
+  color: #1e3700 !important;
+}
+
+html.dark .text-light-primary,
+html.dark .stroke-light-primary {
+  color: #a9d477 !important;
+  stroke: #a9d477 !important;
+}
+
+html.dark .border-light-primary {
+  border-color: #a9d477 !important;
+}
+
+html.dark .bg-light-error-container {
+  background-color: #5c1916 !important;
+  color: #ffdad6 !important;
+}
+
+html.dark .text-light-on-error-container {
+  color: #ffdad6 !important;
+}
+
+html.dark .border-light-error {
+  border-color: #ffb4ab !important;
+}
+
+html.dark .text-light-error {
+  color: #ffb4ab !important;
+}
+
+html.dark .bg-light-error {
+  background-color: #ffb4ab !important;
+}
+
+html.dark .bg-light-secondary-container {
+  background-color: #3c4c2a !important;
+  color: #cfe4b5 !important;
+}
+
+html.dark .text-light-on-secondary-container {
+  color: #cfe4b5 !important;
+}
+
+html.dark .text-accent-rust {
+  color: #ffb59d !important;
+}
+
+/* --------------------------------------------------------------------------
+   Robot Mascot Animations & Polish
+   -------------------------------------------------------------------------- */
 #scroll-robot-container {
   will-change: transform, left;
   transition: left 0.15s cubic-bezier(0.25, 1, 0.5, 1);
@@ -132,6 +424,19 @@
 
 #scroll-robot {
   animation: robot-idle-bob 3s ease-in-out infinite alternate;
+  transition: filter 180ms ease;
+}
+
+#scroll-robot:hover {
+  filter: brightness(1.03);
+}
+
+#robot-svg {
+  filter: drop-shadow(0 6px 10px rgba(27, 28, 24, 0.18));
+}
+
+html.dark #robot-svg {
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.5));
 }
 
 #robot-arm-wave {
@@ -149,7 +454,6 @@
   transition: transform 0.08s ease-out;
 }
 
-/* Bobbing idle motion */
 @keyframes robot-idle-bob {
   0% {
     transform: translateY(0);
@@ -159,7 +463,6 @@
   }
 }
 
-/* Arm waving motion */
 @keyframes robot-wave {
   0% {
     transform: rotate(0deg);
@@ -178,7 +481,6 @@
   }
 }
 
-/* Gentle head sway */
 @keyframes robot-head-sway {
   0% {
     transform: rotate(-1.5deg);
@@ -188,13 +490,13 @@
   }
 }
 
-/* When the robot walks/moves across screen */
 .robot-moving {
   animation: robot-walk-bob 0.4s linear infinite !important;
 }
 
 @keyframes robot-walk-bob {
-  0%, 100% {
+  0%,
+  100% {
     transform: translateY(0) rotate(1deg);
   }
   50% {
@@ -202,26 +504,39 @@
   }
 }
 
-/* Dark mode compatibility for the speech bubble */
-html.dark #robot-bubble {
-  background-color: #1F201C !important;
-  color: #E4E2DD !important;
-  border-color: #43493B !important;
-}
-html.dark #robot-bubble div {
-  background-color: #1F201C !important;
-  border-color: #43493B !important;
-}
-html.dark #robot-bubble div {
-  background-color: #1F201C !important;
-  border-color: #43493B !important;
+#robot-bubble {
+  box-shadow: 0 6px 18px rgba(27, 28, 24, 0.12);
 }
 
-/* Paste it here at the bottom of frontend/styles.css */
-#robot-svg {
-  filter:
-    drop-shadow(1px 0 0 #000)
-    drop-shadow(-1px 0 0 #000)
-    drop-shadow(0 1px 0 #000)
-    drop-shadow(0 -1px 0 #000);
+html.dark #robot-bubble {
+  background-color: #1f201c !important;
+  color: #e4e2dd !important;
+  border-color: #43493b !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+
+html.dark #robot-bubble div {
+  background-color: #1f201c !important;
+  border-color: #43493b !important;
+}
+
+/* --------------------------------------------------------------------------
+   Reduced Motion Accessibility
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .gk-spin,
+  #scroll-robot,
+  #robot-arm-wave,
+  #robot-head,
+  .robot-moving {
+    animation: none !important;
+  }
+
+  * {
+    transition-duration: 0.01ms !important;
+  }
 }
