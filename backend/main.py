@@ -1,0 +1,243 @@
+import asyncio
+import os
+import re
+import time
+from pathlib import PurePosixPath
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+load_dotenv()
+
+try:
+    from backend.agent import generate_gatekeeper_audit
+except ImportError:
+    from agent import generate_gatekeeper_audit
+
+PR_URL_PATTERN = re.compile(
+    r"^https?://(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)(?:[/?#].*)?$"
+)
+GITHUB_API_BASE = "https://api.github.com"
+
+app = FastAPI(
+    title="Gatekeeper API",
+    description="FastAPI backend for deterministic PR verification & Gemini adversarial auditing",
+    version="0.1.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class AuditRequest(BaseModel):
+    pr_url: str = Field(..., description="GitHub Pull Request URL")
+    jira_ticket: str = Field(
+        default="",
+        description="Optional Jira ticket description and Acceptance Criteria",
+    )
+
+
+def _parse_github_pr_url(pr_url: str) -> tuple[str, str, int]:
+    """Parses owner, repo, and pull_number from a GitHub PR URL."""
+    match = PR_URL_PATTERN.match(pr_url.strip())
+    if not match:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Invalid GitHub Pull Request URL. "
+                "Expected format: https://github.com/{owner}/{repo}/pull/{pull_number}"
+            ),
+        )
+    owner, repo, pull_number = match.groups()
+    return owner, repo, int(pull_number)
+
+
+def _github_headers(accept: str = "application/vnd.github+json") -> dict[str, str]:
+    headers = {
+        "Accept": accept,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "gatekeeper-backend",
+    }
+    github_token = os.getenv("GITHUB_TOKEN", "").strip()
+    if github_token:
+        headers["Authorization"] = f"Bearer {github_token}"
+    return headers
+
+
+def _raise_for_github_error(resp: httpx.Response, context: str) -> None:
+    if resp.is_success:
+        return
+    if resp.status_code == 404:
+        raise HTTPException(
+            status_code=404,
+            detail=f"GitHub resource not found while {context}. Check the PR URL and repository visibility.",
+        )
+    if resp.status_code in (403, 429):
+        detail = f"GitHub API rate limit or permission error while {context}."
+        if not os.getenv("GITHUB_TOKEN", "").strip():
+            detail += " Set GITHUB_TOKEN in your .env file to increase the rate limit."
+        raise HTTPException(status_code=resp.status_code, detail=detail)
+    raise HTTPException(
+        status_code=502,
+        detail=f"GitHub API error ({resp.status_code}) while {context}.",
+    )
+
+
+def _is_low_priority_py_file(filename: str) -> bool:
+    """Identifies test files and __init__.py so production source files are preferred."""
+    path = PurePosixPath(filename)
+    name = path.name.lower()
+    parts = {part.lower() for part in path.parts[:-1]}
+    if name == "__init__.py":
+        return True
+    if name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py":
+        return True
+    if "tests" in parts or "test" in parts:
+        return True
+    return False
+
+
+def _select_target_python_file(files: list[dict[str, Any]]) -> dict[str, Any]:
+    """Selects the first modified Python source file with a diff patch."""
+    candidates = [
+        f
+        for f in files
+        if f.get("filename", "").endswith(".py")
+        and f.get("status") != "removed"
+        and f.get("patch")
+    ]
+
+    if not candidates:
+        raise HTTPException(
+            status_code=422,
+            detail="No Python files modified in this PR.",
+        )
+
+    for file_info in candidates:
+        if not _is_low_priority_py_file(file_info["filename"]):
+            return file_info
+
+    return candidates[0]
+
+
+async def fetch_github_pr_data(pr_url: str) -> dict[str, Any]:
+    """Fetches PR metadata, target Python diff, and full file content from GitHub."""
+    owner, repo, pull_number = _parse_github_pr_url(pr_url)
+    repo_api = f"{GITHUB_API_BASE}/repos/{owner}/{repo}"
+
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            # 1. Fetch PR metadata
+            pr_resp = await client.get(
+                f"{repo_api}/pulls/{pull_number}",
+                headers=_github_headers(),
+            )
+            _raise_for_github_error(pr_resp, f"fetching PR #{pull_number}")
+            pr_json = pr_resp.json()
+
+            head = pr_json.get("head") or {}
+            head_sha = head.get("sha")
+            head_ref = head.get("ref")
+            if not head_sha:
+                raise HTTPException(
+                    status_code=502,
+                    detail="GitHub PR response did not include head commit SHA.",
+                )
+
+            title = pr_json.get("title") or ""
+            body = pr_json.get("body") or ""
+
+            # 2. Fetch changed files and pick target Python file
+            files_resp = await client.get(
+                f"{repo_api}/pulls/{pull_number}/files",
+                headers=_github_headers(),
+                params={"per_page": 100},
+            )
+            _raise_for_github_error(files_resp, f"fetching changed files for PR #{pull_number}")
+            files_json = files_resp.json()
+
+            target_file = _select_target_python_file(files_json)
+            filename = target_file["filename"]
+            pr_diff = target_file["patch"]
+
+            # 3. Fetch full file content at head_sha
+            encoded_path = quote(filename, safe="/")
+            content_resp = await client.get(
+                f"{repo_api}/contents/{encoded_path}",
+                headers=_github_headers(accept="application/vnd.github.raw"),
+                params={"ref": head_sha},
+            )
+            _raise_for_github_error(content_resp, f"fetching '{filename}' at {head_sha[:7]}")
+            file_content = content_resp.text
+
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to reach GitHub API: {exc}",
+        ) from exc
+
+    return {
+        "owner": owner,
+        "repo": repo,
+        "pull_number": pull_number,
+        "head_sha": head_sha,
+        "head_ref": head_ref,
+        "title": title,
+        "body": body,
+        "filename": filename,
+        "pr_diff": pr_diff,
+        "file_content": file_content,
+    }
+
+
+@app.get("/health")
+async def health_check() -> dict[str, str]:
+    return {"status": "ok", "service": "gatekeeper-backend"}
+
+
+@app.post("/api/audit")
+async def run_pr_audit(payload: AuditRequest) -> dict[str, Any]:
+    diff_start = time.perf_counter()
+    pr_data = await fetch_github_pr_data(payload.pr_url)
+    diff_ms = round((time.perf_counter() - diff_start) * 1000)
+
+    jira_context = payload.jira_ticket.strip()
+    if not jira_context:
+        description = pr_data["body"].strip() or "No PR description provided."
+        jira_context = f"PR Title: {pr_data['title']}\n\nPR Description:\n{description}"
+
+    audit_start = time.perf_counter()
+    audit_result = await asyncio.to_thread(
+        generate_gatekeeper_audit,
+        pr_diff=pr_data["pr_diff"],
+        file_content=pr_data["file_content"],
+        filename=pr_data["filename"],
+        jira_ticket=jira_context,
+    )
+    audit_ms = round((time.perf_counter() - audit_start) * 1000)
+
+    owner = pr_data["owner"]
+    repo = pr_data["repo"]
+    pull_number = pr_data["pull_number"]
+
+    return {
+        "meta": f"{owner}/{repo} · PR #{pull_number} · python/pytest",
+        "head_sha": pr_data["head_sha"],
+        "head_ref": pr_data["head_ref"],
+        "filename": pr_data["filename"],
+        "timings": {
+            "diff_ms": diff_ms,
+            "audit_ms": audit_ms,
+        },
+        **audit_result,
+    }
