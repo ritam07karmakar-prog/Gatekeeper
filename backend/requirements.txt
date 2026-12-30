@@ -1,16 +1,23 @@
-# --- Core AI Audit Agent (used in backend/agent.py) ---
+# --- Core AI Audit Agent (backend/agent.py) ---
 google-genai>=1.0.0
 pydantic>=2.9.0
 python-dotenv>=1.0.1
 
-# --- API Server & External Integrations ---
+# --- API Server & External Integrations (backend/main.py) ---
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
 httpx>=0.27.0
 supabase>=2.10.0
 
-# --- Diff Parsing & Verification Sandbox ---
+# --- Deterministic AST Blast-Radius Engine (backend/ast_mapper.py) ---
+tree-sitter>=0.23.0
+tree-sitter-python>=0.23.0
+networkx>=3.3
+
+# --- Diff Parsing & Verification Sandbox (backend/sandbox.py) ---
+docker>=7.1.0
 unidiff>=0.7.5
 pytest>=8.3.0
 pytest-json-report>=1.5.0
 pytest-timeout>=2.3.1
+i

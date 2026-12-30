@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 load_dotenv()
 
 try:
-    from backend.agent import generate_gatekeeper_audit
+    from backend.agent import generate_gatekeeper_audit # type: ignore
 except ImportError:
     from agent import generate_gatekeeper_audit
 
