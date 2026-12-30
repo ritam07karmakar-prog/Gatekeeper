@@ -11,7 +11,8 @@ import time
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-DEFAULT_TIMEOUT_SECONDS = 15
+DEFAULT_TIMEOUT_SECONDS = int(os.getenv("SANDBOX_TIMEOUT_SECONDS", "15"))
+
 MAX_TRACE_CHARS = 8000
 DEFAULT_DOCKER_IMAGE = os.getenv("GATEKEEPER_DOCKER_IMAGE", "python:3.12-slim")
 

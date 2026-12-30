@@ -1,3 +1,5 @@
+import ast
+import hashlib
 import os
 from pathlib import Path
 from typing import Literal
@@ -8,19 +10,47 @@ from pydantic import BaseModel, Field
 
 load_dotenv()
 
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+
+def _get_client() -> genai.Client:
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not configured in environment.")
+    return genai.Client(api_key=api_key)
 
 
-class AdversarialAudit(BaseModel):
-    title: str = Field(..., description="Short summary of the primary risk or requirement gap")
-    risky_function: str = Field(..., description="Name of the primary function modified or added")
-    vulnerability_reason: str = Field(..., description="Why the code fails edge cases or Jira Acceptance Criteria")
-    jira_ac_met: bool = Field(..., description="True ONLY if the code satisfies all provided Jira Acceptance Criteria")
-    scope_creep_detected: bool = Field(..., description="True if the diff modifies logic unrelated to the Jira ticket")
-    risk_score: int = Field(..., ge=0, le=100)
-    tier: Literal["CRITICAL", "HIGH", "LOW RISK"]
-    test_filename: str = Field(..., description="e.g., test_gatekeeper_audit.py")
-    test_code: str = Field(..., description="Standalone runnable pytest script")
+def _get_model_name() -> str:
+    model = os.getenv("LLM_MODEL", "").strip()
+    if not model:
+        raise RuntimeError("LLM_MODEL is not configured in environment.")
+    return model
+
+
+# --- Pydantic Schemas for LLM Job #1: Blind Spec -> Check Translator ---
+
+class AcceptanceCriterionCheck(BaseModel):
+    ac_id: str = Field(..., description="Unique identifier for the criterion (e.g., AC-1)")
+    criterion_text: str = Field(..., description="Exact Acceptance Criterion text from the ticket")
+    classification: Literal["TESTABLE", "NEEDS_HUMAN_QA"] = Field(
+        ...,
+        description="TESTABLE only if verifiable via deterministic assertions against the interface contract; otherwise NEEDS_HUMAN_QA.",
+    )
+    rationale: str = Field(
+        ...,
+        description="Why this criterion can be deterministically asserted or why it requires human QA.",
+    )
+    pytest_function_name: str | None = Field(
+        default=None,
+        description="Name of the pytest function if TESTABLE (must start with test_), else null.",
+    )
+    pytest_code: str | None = Field(
+        default=None,
+        description="Standalone pytest function importing from the target module path, else null.",
+    )
+
+
+class BlindSpecSynthesis(BaseModel):
+    ticket_ref: str
+    checks: list[AcceptanceCriterionCheck]
 
 
 def _to_python_module(filepath: str) -> str:
@@ -29,74 +59,131 @@ def _to_python_module(filepath: str) -> str:
     return ".".join(path.with_suffix("").parts)
 
 
-def generate_gatekeeper_audit(
-    pr_diff: str,
-    file_content: str,
-    filename: str,
-    jira_ticket: str = "No Jira ticket linked.",
+def _validate_python_syntax(code: str) -> tuple[bool, str]:
+    """Deterministic ast.parse() pre-flight guard (LLM is forbidden from grading syntax)."""
+    try:
+        ast.parse(code)
+        return True, ""
+    except SyntaxError as exc:
+        return False, f"SyntaxError at line {exc.lineno}: {exc.msg}"
+
+
+# --- LLM Job #1: Strictly Diff-Blind Spec -> Test Translator ---
+
+def synthesize_blind_tests(
+    ticket_ref: str,
+    acceptance_criteria: list[str],
+    target_filepath: str,
+    interface_contract: str,
+    fixture_description: str = "Standard unit/function call without external network.",
 ) -> dict:
     """
-    Audits a PR diff against BOTH business intent (Jira AC) and adversarial edge cases,
-    returning a structured audit and a runnable pytest suite for the sandbox.
-    """  
-    module_path = _to_python_module(filename)
+    Translates Ticket ACs + public interface contract into executable pytest checks.
+    STRICT INVARIANT: Never accepts pr_diff or source implementation.
+    Proves diff-blindness via SHA-256 `blind_prompt_hash`.
+    """
+    module_path = _to_python_module(target_filepath)
+    formatted_acs = "\n".join(f"- {ac}" for ac in acceptance_criteria)
 
     prompt = f"""
-You are a ruthless senior security engineer and Release Gatekeeper auditing a Pull Request before it moves a Jira ticket to 'Done'.
+You are a deterministic QA specification translator.
+Your ONLY job is to translate Acceptance Criteria into independent black-box `pytest` assertions using the public interface contract below.
 
-Target File: {filename}
-Python Import Path: {module_path}
+Ticket Reference: {ticket_ref}
+Target Python Import Module: {module_path}
 
---- LINKED JIRA TICKET & ACCEPTANCE CRITERIA ---
-{jira_ticket}
+--- ACCEPTANCE CRITERIA ---
+{formatted_acs}
 
---- PR DIFF ---
-{pr_diff}
+--- PUBLIC INTERFACE / API CONTRACT ---
+{interface_contract}
 
---- FULL FILE CONTENT ---
-{file_content}
+--- TEST FIXTURE CONTEXT ---
+{fixture_description}
 
-Your job:
-1. Business Intent & Scope Check:
-   - Verify whether the code fulfills EVERY requirement in the Linked Jira Ticket (`jira_ac_met`).
-   - Flag `scope_creep_detected = True` if the diff alters unrelated functions or introduces unrequested behavior.
-2. Edge-Case & Security Audit:
-   - Identify the primary changed or newly added function (`risky_function`).
-   - Check for boundary bugs (division by zero, negative numbers, None/empty inputs) and security flaws (SQL injection, hardcoded secrets).
-3. Executable Proof (`test_code`):
-   - Write a standalone, runnable `pytest` script importing from `{module_path}` (e.g., `from {module_path} import ...`).
-   - Include tests for BOTH the Jira Acceptance Criteria AND hostile boundary inputs.
-   - Ensure assertions reflect safe expected behavior (e.g., raising `ValueError` or returning safe defaults on invalid input, never crashing with `ZeroDivisionError`).
-   - Use ONLY standard library + `pytest` (no external network calls).
-4. Scoring:
-   - Assign a realistic `risk_score` (0-100) and `tier` ("CRITICAL", "HIGH", or "LOW RISK").
+Strict Rules:
+1. Classify each Acceptance Criterion as `TESTABLE` ONLY if it specifies observable behavior (inputs, outputs, return types, exceptions, or status codes) verifiable against the interface contract.
+2. If a criterion is subjective, visual, or underspecified (e.g., "fast", "clean UI", "intuitive"), classify it as `NEEDS_HUMAN_QA` and set `pytest_function_name` and `pytest_code` to null. Never guess or invent fake assertions.
+3. For every `TESTABLE` criterion, write a standalone `pytest` function importing from `{module_path}` (e.g., `from {module_path} import ...`).
+4. Include boundary/edge-case assertions implied by the criterion (e.g., zero, negative, empty, or invalid inputs).
+5. Use ONLY Python standard library + `pytest` (no network calls, no external services).
 """
 
+    blind_prompt_hash = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+
     try:
+        client = _get_client()
+        model_name = _get_model_name()
+
         response = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
+            model=model_name,
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
-                response_schema=AdversarialAudit,
+                response_schema=BlindSpecSynthesis,
                 temperature=0.1,
             ),
         )
-        # response.parsed is already a validated AdversarialAudit Pydantic object
-        if response.parsed:
-            return response.parsed.model_dump()
-        raise ValueError("Empty structured response from Gemini.")
 
-    except Exception as e:
-        # Safe fallback so your FastAPI backend never crashes mid-demo
+        if not response.parsed:
+            raise ValueError("Empty structured response from configured LLM.")
+
+        synthesis: BlindSpecSynthesis = response.parsed
+        processed_checks: list[dict] = []
+
+        for item in synthesis.checks:
+            entry = item.model_dump()
+            entry["syntax_valid"] = True
+            entry["syntax_error"] = ""
+
+            if item.classification == "TESTABLE" and item.pytest_code:
+                is_valid, err_msg = _validate_python_syntax(item.pytest_code)
+                entry["syntax_valid"] = is_valid
+                entry["syntax_error"] = err_msg
+
+            processed_checks.append(entry)
+
         return {
-            "title": "Audit Execution Error",
-            "risky_function": "unknown",
-            "vulnerability_reason": f"Agent error: {str(e)}",
-            "jira_ac_met": False,
-            "scope_creep_detected": False,
-            "risk_score": 80,
-            "tier": "HIGH",
-            "test_filename": "test_fallback.py",
-            "test_code": "def test_agent_fallback():\n    assert False, 'Gatekeeper LLM audit failed to generate tests'\n",
+            "ticket_ref": synthesis.ticket_ref,
+            "module_path": module_path,
+            "blind_prompt_hash": blind_prompt_hash,
+            "checks": processed_checks,
+            "error": None,
         }
+
+    except Exception as exc:
+        return {
+            "ticket_ref": ticket_ref,
+            "module_path": module_path,
+            "blind_prompt_hash": blind_prompt_hash,
+            "checks": [],
+            "error": str(exc),
+        }
+
+
+# --- LLM Job #2: Evidence -> Plain-English Summary (UX) ---
+
+def summarize_evidence(receipt_parameters: dict) -> str:
+    """
+    Translates already-computed deterministic parameters (1 through 4)
+    into a concise 2-3 sentence summary for PMs, QA, and reviewers.
+    """
+    prompt = f"""
+You are a technical release assistant summarizing verified pull request audit evidence for Product Managers and QA engineers.
+Write a crisp, factual 2-3 sentence summary based strictly on the deterministic parameters below. Do not invent metrics or speculate beyond the provided facts.
+
+--- VERIFIED DETERMINISTIC PARAMETERS ---
+{receipt_parameters}
+"""
+    try:
+        client = _get_client()
+        model_name = _get_model_name()
+        response = client.models.generate_content(
+            model=model_name,
+            contents=prompt,
+            config=types.GenerateContentConfig(temperature=0.2),
+        )
+        return (response.text or "").strip()
+    except Exception:
+        decision = receipt_parameters.get("4_gate_decision", {}).get("decision", "UNKNOWN")
+        return f"Automated verification completed with gate decision: {decision}. Review itemized parameters for details."

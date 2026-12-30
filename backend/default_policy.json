@@ -1,0 +1,44 @@
+{
+  "policy_version": "1.0.0",
+  "global_sensitive_globs": ["**/auth/**", "**/security/**", "**/.env*"],
+  "scope": [
+    {
+      "rule_id": "SCOPE-BILLING",
+      "domain": "billing",
+      "allowed_globs": ["**/billing/**", "**/payments/**", "**/tax*"],
+      "sensitive_globs": ["**/payments/**", "**/ledger/**"]
+    },
+    {
+      "rule_id": "SCOPE-CACHE",
+      "domain": "cache",
+      "allowed_globs": ["**/cache/**", "**/sync*"],
+      "sensitive_globs": ["**/auth/**"]
+    }
+  ],
+  "gates": [
+    {
+      "rule_id": "GATE-AC-PASS",
+      "condition": "no_ac_failures",
+      "on_fail": "BLOCK",
+      "description": "All testable Acceptance Criteria must pass execution."
+    },
+    {
+      "rule_id": "GATE-SCOPE-CLEAR",
+      "condition": "no_scope_violations",
+      "on_fail": "BLOCK",
+      "description": "PR must not modify out-of-scope sensitive files."
+    },
+    {
+      "rule_id": "GATE-HARNESS-CLEAN",
+      "condition": "no_harness_errors",
+      "on_fail": "BLOCK",
+      "description": "Generated verification harness must compile and run cleanly."
+    },
+    {
+      "rule_id": "GATE-HUMAN-QA",
+      "condition": "all_acs_testable",
+      "on_fail": "NEEDS_HUMAN_QA",
+      "description": "Flag PR for human QA sign-off if any Acceptance Criterion is non-automatable."
+    }
+  ]
+}

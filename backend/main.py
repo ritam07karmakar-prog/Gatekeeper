@@ -1,7 +1,8 @@
 import asyncio
+import hashlib
+import json
 import os
 import re
-import time
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import quote
@@ -15,21 +16,53 @@ from pydantic import BaseModel, Field
 load_dotenv()
 
 try:
-    from backend.agent import generate_gatekeeper_audit  # pyright: ignore[reportMissingImports]
+    from backend.agent import summarize_evidence, synthesize_blind_tests  # pyright: ignore[reportMissingImports]
+    from backend.ast_mapper import (  # pyright: ignore[reportMissingImports]
+        build_blast_radius_graph,
+        extract_modified_symbols,
+        extract_public_interface_contract,
+    )
+    from backend.gatekeeper import evaluate_gate_decision  # pyright: ignore[reportMissingImports]
+    from backend.policy import load_active_policy  # pyright: ignore[reportMissingImports]
+    from backend.receipt import build_signed_receipt, verify_receipt_integrity  # pyright: ignore[reportMissingImports]
     from backend.sandbox import get_sandbox_status, run_pytest_sandbox  # pyright: ignore[reportMissingImports]
+    from backend.scope_guard import evaluate_scope_compliance  # pyright: ignore[reportMissingImports]
 except ImportError:
-    from agent import generate_gatekeeper_audit
+    from agent import summarize_evidence, synthesize_blind_tests
+    from ast_mapper import (
+        build_blast_radius_graph,
+        extract_modified_symbols,
+        extract_public_interface_contract,
+    )
+    from gatekeeper import evaluate_gate_decision
+    from policy import load_active_policy
+    from receipt import build_signed_receipt, verify_receipt_integrity
     from sandbox import get_sandbox_status, run_pytest_sandbox
+    from scope_guard import evaluate_scope_compliance
+
+# Optional teammate persistence layer (fails gracefully until db.py is wired)
+try:
+    from backend.db import save_audit_receipt  # pyright: ignore[reportMissingImports]
+except ImportError:
+    try:
+        from db import save_audit_receipt  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        save_audit_receipt = None  # type: ignore
 
 PR_URL_PATTERN = re.compile(
     r"^https?://(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)(?:[/?#].*)?$"
 )
 GITHUB_API_BASE = "https://api.github.com"
 
+# In-memory run & receipt store (fast lookup + fallback when DB is offline)
+_RUN_STORE: dict[str, dict[str, Any]] = {}
+_RECEIPT_STORE: dict[str, dict[str, Any]] = {}
+_IDEMPOTENCY_INDEX: dict[str, str] = {}
+
 app = FastAPI(
-    title="Gatekeeper API",
-    description="FastAPI backend for deterministic PR verification, Gemini auditing, and isolated pytest execution",
-    version="0.2.0",
+    title="PR Verification Gatekeeper API",
+    description="Pre-review PR verification gatekeeper with diff-blind test synthesis, AST blast-radius, and signed receipts",
+    version="1.0.0",
 )
 
 app.add_middleware(
@@ -41,39 +74,39 @@ app.add_middleware(
 )
 
 
-class AuditRequest(BaseModel):
+class AnalyzeRequest(BaseModel):
     pr_url: str = Field(..., description="GitHub Pull Request URL")
-    jira_ticket: str = Field(
+    ticket_source: str = Field(default="manual", description="manual | github_issue | jira")
+    ticket_ref: str = Field(default="", description="Ticket identifier, e.g., TICKET-103")
+    acceptance_criteria: list[str] = Field(
+        default_factory=list,
+        description="List of Acceptance Criteria bullets; if empty, extracted from ticket_text/PR body",
+    )
+    ticket_text: str = Field(
         default="",
-        description="Optional Jira ticket description and Acceptance Criteria",
+        description="Raw ticket description + Acceptance Criteria block",
     )
-    execute_tests: bool = Field(
-        default=True,
-        description="When true, executes generated pytest code inside the isolated sandbox",
+    domain_hint: str = Field(
+        default="",
+        description="Ticket domain tag mapped in policy.scope (e.g., billing, cache)",
     )
+    inline_policy: dict[str, Any] | None = Field(
+        default=None,
+        description="Optional policy JSON overriding repository/env policy",
+    )
+    execute_tests: bool = Field(default=True)
 
 
-class SandboxRunRequest(BaseModel):
-    filename: str = Field(..., description="Target Python module path, e.g., billing/prorate.py")
-    file_content: str = Field(..., description="Full Python source code of the target file")
-    test_filename: str = Field(
-        default="test_gatekeeper_audit.py",
-        description="Filename for the pytest script",
-    )
-    test_code: str = Field(..., description="Standalone pytest script to execute")
-    timeout_seconds: int = Field(default=15, ge=1, le=60)
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _parse_github_pr_url(pr_url: str) -> tuple[str, str, int]:
-    """Parses owner, repo, and pull_number from a GitHub PR URL."""
     match = PR_URL_PATTERN.match(pr_url.strip())
     if not match:
         raise HTTPException(
             status_code=400,
-            detail=(
-                "Invalid GitHub Pull Request URL. "
-                "Expected format: https://github.com/{owner}/{repo}/pull/{pull_number}"
-            ),
+            detail="Invalid GitHub PR URL. Expected: https://github.com{owner}/{repo}/pull/{pull_number}",
         )
     owner, repo, pull_number = match.groups()
     return owner, repo, int(pull_number)
@@ -83,11 +116,11 @@ def _github_headers(accept: str = "application/vnd.github+json") -> dict[str, st
     headers = {
         "Accept": accept,
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "gatekeeper-backend",
+        "User-Agent": "pr-verification-gatekeeper",
     }
-    github_token = os.getenv("GITHUB_TOKEN", "").strip()
-    if github_token:
-        headers["Authorization"] = f"Bearer {github_token}"
+    token = os.getenv("GITHUB_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     return headers
 
 
@@ -95,86 +128,70 @@ def _raise_for_github_error(resp: httpx.Response, context: str) -> None:
     if resp.is_success:
         return
     if resp.status_code == 404:
-        raise HTTPException(
-            status_code=404,
-            detail=f"GitHub resource not found while {context}. Check the PR URL and repository visibility.",
-        )
+        raise HTTPException(status_code=404, detail=f"GitHub resource not found while {context}.")
     if resp.status_code in (403, 429):
         detail = f"GitHub API rate limit or permission error while {context}."
         if not os.getenv("GITHUB_TOKEN", "").strip():
-            detail += " Set GITHUB_TOKEN in your .env file to increase the rate limit."
+            detail += " Configure GITHUB_TOKEN in .env to increase rate limit."
         raise HTTPException(status_code=resp.status_code, detail=detail)
-    raise HTTPException(
-        status_code=502,
-        detail=f"GitHub API error ({resp.status_code}) while {context}.",
-    )
+    raise HTTPException(status_code=502, detail=f"GitHub API error ({resp.status_code}) while {context}.")
 
 
-def _is_low_priority_py_file(filename: str) -> bool:
-    """Identifies test files and __init__.py so production source files are preferred."""
-    path = PurePosixPath(filename)
-    name = path.name.lower()
-    parts = {part.lower() for part in path.parts[:-1]}
-    if name == "__init__.py":
-        return True
-    if name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py":
-        return True
-    if "tests" in parts or "test" in parts:
-        return True
-    return False
+def _normalize_acceptance_criteria(
+    explicit_acs: list[str], ticket_text: str, pr_title: str, pr_body: str
+) -> list[str]:
+    cleaned = [ac.strip() for ac in explicit_acs if ac.strip()]
+    if cleaned:
+        return cleaned
+
+    raw_block = ticket_text.strip() or pr_body.strip()
+    if raw_block:
+        lines = [
+            ln.lstrip("-*• ").strip()
+            for ln in raw_block.splitlines()
+            if ln.strip() and not ln.strip().endswith(":")
+        ]
+        if lines:
+            return lines
+
+    fallback = pr_title.strip() or "Verify modified behavior executes without unhandled exceptions."
+    return [f"AC-1: {fallback}"]
 
 
-def _select_target_python_file(files: list[dict[str, Any]]) -> dict[str, Any]:
-    """Selects the first modified Python source file with a diff patch."""
-    candidates = [
-        f
-        for f in files
-        if f.get("filename", "").endswith(".py")
-        and f.get("status") != "removed"
-        and f.get("patch")
-    ]
-
-    if not candidates:
-        raise HTTPException(
-            status_code=422,
-            detail="No Python files modified in this PR.",
-        )
-
-    for file_info in candidates:
-        if not _is_low_priority_py_file(file_info["filename"]):
-            return file_info
-
-    return candidates[0]
+def _detect_languages(changed_files: list[str]) -> list[str]:
+    ext_map = {
+        ".py": "python",
+        ".js": "javascript",
+        ".ts": "typescript",
+        ".tsx": "typescript",
+        ".jsx": "javascript",
+        ".java": "java",
+        ".go": "go",
+        ".rs": "rust",
+    }
+    detected = {
+        ext_map[PurePosixPath(f).suffix.lower()]
+        for f in changed_files
+        if PurePosixPath(f).suffix.lower() in ext_map
+    }
+    return sorted(detected) or ["unknown"]
 
 
-async def fetch_github_pr_data(pr_url: str) -> dict[str, Any]:
-    """Fetches PR metadata, target Python diff, and full file content from GitHub."""
+async def _fetch_vcs_context(pr_url: str) -> dict[str, Any]:
     owner, repo, pull_number = _parse_github_pr_url(pr_url)
     repo_api = f"{GITHUB_API_BASE}/repos/{owner}/{repo}"
 
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
-            # 1. Fetch PR metadata
-            pr_resp = await client.get(
-                f"{repo_api}/pulls/{pull_number}",
-                headers=_github_headers(),
-            )
+            pr_resp = await client.get(f"{repo_api}/pulls/{pull_number}", headers=_github_headers())
             _raise_for_github_error(pr_resp, f"fetching PR #{pull_number}")
             pr_json = pr_resp.json()
 
-            head = pr_json.get("head") or {}
-            head_sha = head.get("sha")
-            head_ref = head.get("ref")
+            head_sha = (pr_json.get("head") or {}).get("sha", "")
+            base_sha = (pr_json.get("base") or {}).get("sha", "")
             if not head_sha:
-                raise HTTPException(
-                    status_code=502,
-                    detail="GitHub PR response did not include head commit SHA.",
-                )
+                raise HTTPException(status_code=502, detail="GitHub PR missing head commit SHA.")
 
-            title = pr_json.get("title") or ""
-            body = pr_json.get("body") or ""
-
-            # 2. Fetch changed files and pick target Python file
             files_resp = await client.get(
                 f"{repo_api}/pulls/{pull_number}/files",
                 headers=_github_headers(),
@@ -183,181 +200,468 @@ async def fetch_github_pr_data(pr_url: str) -> dict[str, Any]:
             _raise_for_github_error(files_resp, f"fetching changed files for PR #{pull_number}")
             files_json = files_resp.json()
 
-            target_file = _select_target_python_file(files_json)
-            filename = target_file["filename"]
-            pr_diff = target_file["patch"]
-            changed_files = [f.get("filename", "") for f in files_json if f.get("filename")]
+            changed_files: list[str] = []
+            patches: dict[str, str] = {}
+            file_contents: dict[str, str] = {}
 
-            # 3. Fetch full file content at head_sha
-            encoded_path = quote(filename, safe="/")
-            content_resp = await client.get(
-                f"{repo_api}/contents/{encoded_path}",
+            for f in files_json:
+                fname = f.get("filename", "")
+                if not fname or f.get("status") == "removed":
+                    continue
+                changed_files.append(fname)
+                if f.get("patch"):
+                    patches[fname] = f["patch"]
+
+                encoded = quote(fname, safe="/")
+                c_resp = await client.get(
+                    f"{repo_api}/contents/{encoded}",
+                    headers=_github_headers(accept="application/vnd.github.raw"),
+                    params={"ref": head_sha},
+                )
+                if c_resp.is_success:
+                    file_contents[fname] = c_resp.text
+
+            # Also fetch shallow repo Python files for intra-repo AST call graph
+            tree_resp = await client.get(
+                f"{repo_api}/git/trees/{head_sha}",
+                headers=_github_headers(),
+                params={"recursive": "1"},
+            )
+            if tree_resp.is_success:
+                for item in tree_resp.json().get("tree", []):
+                    p = item.get("path", "")
+                    if (
+                        item.get("type") == "blob"
+                        and p.endswith(".py")
+                        and p not in file_contents
+                        and len(file_contents) < 25
+                    ):
+                        encoded = quote(p, safe="/")
+                        extra = await client.get(
+                            f"{repo_api}/contents/{encoded}",
+                            headers=_github_headers(accept="application/vnd.github.raw"),
+                            params={"ref": head_sha},
+                        )
+                        if extra.is_success:
+                            file_contents[p] = extra.text
+
+            # Check if target repo has an externalized policy file
+            repo_policy_raw: str | None = None
+            pol_resp = await client.get(
+                f"{repo_api}/contents/.gatekeeper-policy.json",
                 headers=_github_headers(accept="application/vnd.github.raw"),
                 params={"ref": head_sha},
             )
-            _raise_for_github_error(content_resp, f"fetching '{filename}' at {head_sha[:7]}")
-            file_content = content_resp.text
+            if pol_resp.is_success:
+                repo_policy_raw = pol_resp.text
 
     except httpx.RequestError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Failed to reach GitHub API: {exc}",
-        ) from exc
+        raise HTTPException(status_code=502, detail=f"Failed to reach GitHub API: {exc}") from exc
 
     return {
-        "owner": owner,
-        "repo": repo,
-        "pull_number": pull_number,
-        "head_sha": head_sha,
-        "head_ref": head_ref,
-        "title": title,
-        "body": body,
-        "filename": filename,
+        "repository": f"{owner}/{repo}",
+        "pull_request_ref": str(pull_number),
+        "head_commit_sha": head_sha,
+        "base_commit_sha": base_sha,
+        "pr_title": pr_json.get("title") or "",
+        "pr_body": pr_json.get("body") or "",
         "changed_files": changed_files,
-        "pr_diff": pr_diff,
-        "file_content": file_content,
+        "patches": patches,
+        "file_contents": file_contents,
+        "repo_policy_raw": repo_policy_raw,
     }
 
 
-def _compute_final_verdict(
+def _select_primary_python_target(changed_files: list[str], patches: dict[str, str]) -> str | None:
+    py_candidates = [f for f in changed_files if f.endswith(".py") and f in patches]
+    if not py_candidates:
+        return None
+    for f in py_candidates:
+        name = PurePosixPath(f).name.lower()
+        if name != "__init__.py" and not name.startswith("test_"):
+            return f
+    return py_candidates[0]
+
+
+async def _run_python_adapter(
+    vcs: dict[str, Any],
+    target_py: str,
+    ticket_ref: str,
+    acs: list[str],
+    sensitive_globs: list[str],
     execute_tests: bool,
-    sandbox_result: dict[str, Any],
-    audit_result: dict[str, Any],
-) -> tuple[str, bool, list[str]]:
-    """Combines sandbox exit status with Jira AC fulfillment and scope-creep checks."""
-    block_reasons: list[str] = []
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    """Full live Python runtime adapter: AST blast-radius + diff-blind pytest + isolated sandbox."""
+    file_content = vcs["file_contents"].get(target_py, "")
+    pr_diff = vcs["patches"].get(target_py, "")
 
-    if not audit_result.get("jira_ac_met", False):
-        block_reasons.append("Jira Acceptance Criteria not fully satisfied.")
+    # 1. Deterministic AST blast-radius & diff-blind interface extraction
+    modified_symbols = extract_modified_symbols(target_py, file_content, pr_diff)
+    blast_data = build_blast_radius_graph(
+        repo_files=vcs["file_contents"],
+        modified_symbols=modified_symbols,
+        sensitive_globs=sensitive_globs,
+    )
+    interface_contract = extract_public_interface_contract(target_py, file_content)
 
-    if audit_result.get("scope_creep_detected", False):
-        block_reasons.append("Scope creep detected (changes unrelated to linked Jira ticket).")
+    # 2. Blind Spec -> Check Translation (zero diff/implementation passed)
+    synthesis = await asyncio.to_thread(
+        synthesize_blind_tests,
+        ticket_ref=ticket_ref,
+        acceptance_criteria=acs,
+        target_filepath=target_py,
+        interface_contract=interface_contract,
+    )
 
-    if not execute_tests:
-        if block_reasons:
-            return "BLOCKED", False, block_reasons
-        return "SKIPPED", True, []
+    counts = {"pass": 0, "fail_ac": 0, "harness_error": 0, "needs_human_qa": 0}
+    receipt_items: list[dict[str, Any]] = []
+    detailed_ac_results: list[dict[str, Any]] = []
 
-    sandbox_verdict = sandbox_result.get("verdict", "BLOCKED")
-    if sandbox_verdict == "HARNESS_ERROR":
-        block_reasons.insert(0, "Test harness or generated import error in sandbox.")
-        return "HARNESS_ERROR", False, block_reasons
+    if synthesis.get("error"):
+        counts["harness_error"] = len(acs)
+        for idx, ac_text in enumerate(acs, start=1):
+            ac_id = f"AC-{idx}"
+            receipt_items.append(
+                {
+                    "ac_id": ac_id,
+                    "status": "HARNESS_ERROR",
+                    "evidence_hash": _sha256_text(synthesis["error"]),
+                    "summary": f"Blind test synthesis error: {synthesis['error']}",
+                }
+            )
+            detailed_ac_results.append(
+                {
+                    "ac_id": ac_id,
+                    "criterion_text": ac_text,
+                    "status": "HARNESS_ERROR",
+                    "generated_test": None,
+                    "logs": synthesis["error"],
+                }
+            )
+    else:
+        for check in synthesis.get("checks", []):
+            ac_id = check["ac_id"]
+            if check["classification"] == "NEEDS_HUMAN_QA":
+                counts["needs_human_qa"] += 1
+                receipt_items.append(
+                    {
+                        "ac_id": ac_id,
+                        "status": "NEEDS_HUMAN_QA",
+                        "evidence_hash": _sha256_text(check["rationale"]),
+                        "summary": check["rationale"],
+                    }
+                )
+                detailed_ac_results.append(
+                    {
+                        "ac_id": ac_id,
+                        "criterion_text": check["criterion_text"],
+                        "status": "NEEDS_HUMAN_QA",
+                        "generated_test": None,
+                        "logs": check["rationale"],
+                    }
+                )
+                continue
 
-    if not sandbox_result.get("passed", False):
-        block_reasons.insert(0, "One or more pytest assertions failed in sandbox.")
+            if not check.get("syntax_valid", False) or not check.get("pytest_code"):
+                counts["harness_error"] += 1
+                err = check.get("syntax_error") or "Missing generated pytest code."
+                receipt_items.append(
+                    {
+                        "ac_id": ac_id,
+                        "status": "HARNESS_ERROR",
+                        "evidence_hash": _sha256_text(err),
+                        "summary": f"Generated test failed pre-flight ast.parse(): {err}",
+                    }
+                )
+                detailed_ac_results.append(
+                    {
+                        "ac_id": ac_id,
+                        "criterion_text": check["criterion_text"],
+                        "status": "HARNESS_ERROR",
+                        "generated_test": check.get("pytest_code"),
+                        "logs": err,
+                    }
+                )
+                continue
 
-    if block_reasons:
-        return "BLOCKED", False, block_reasons
+            if not execute_tests:
+                counts["needs_human_qa"] += 1
+                receipt_items.append(
+                    {
+                        "ac_id": ac_id,
+                        "status": "NEEDS_HUMAN_QA",
+                        "evidence_hash": _sha256_text(check["pytest_code"]),
+                        "summary": "Sandbox execution disabled by request (execute_tests=false).",
+                    }
+                )
+                continue
 
-    return "PASSED", True, []
+            sbx = await asyncio.to_thread(
+                run_pytest_sandbox,
+                target_filename=target_py,
+                file_content=file_content,
+                test_filename=f"test_{ac_id.lower().replace('-', '_')}.py",
+                test_code=check["pytest_code"],
+            )
+
+            sbx_verdict = sbx.get("verdict", "BLOCKED")
+            if sbx_verdict == "PASSED":
+                status = "PASS"
+                counts["pass"] += 1
+                summary_msg = f"{ac_id} passed runtime verification in {sbx['sandbox_mode']}."
+            elif sbx_verdict == "HARNESS_ERROR":
+                status = "HARNESS_ERROR"
+                counts["harness_error"] += 1
+                summary_msg = f"{ac_id} encountered a sandbox harness error."
+            else:
+                status = "FAIL_AC"
+                counts["fail_ac"] += 1
+                summary_msg = f"{ac_id} failed runtime assertions in {sbx['sandbox_mode']}."
+
+            trace_str = sbx.get("trace", "")
+            receipt_items.append(
+                {
+                    "ac_id": ac_id,
+                    "status": status,
+                    "evidence_hash": _sha256_text(trace_str),
+                    "summary": summary_msg,
+                }
+            )
+            detailed_ac_results.append(
+                {
+                    "ac_id": ac_id,
+                    "criterion_text": check["criterion_text"],
+                    "status": status,
+                    "generated_test": check["pytest_code"],
+                    "logs": trace_str,
+                    "sandbox_meta": {
+                        "sandbox_id": sbx.get("sandbox_id"),
+                        "sandbox_mode": sbx.get("sandbox_mode"),
+                        "exit_code": sbx.get("exit_code"),
+                        "sandbox_ms": sbx.get("sandbox_ms"),
+                    },
+                }
+            )
+
+    acceptance_param = {
+        "verification_mode": "RUNTIME_UNIT_VERIFIED",
+        "blind_prompt_hash": synthesis["blind_prompt_hash"],
+        "summary_counts": counts,
+        "items": receipt_items,
+    }
+    return acceptance_param, blast_data["blast_radius_summary"], blast_data["graph_result"], detailed_ac_results
 
 
+def _run_generic_fallback_adapter(
+    vcs: dict[str, Any],
+    acs: list[str],
+    sensitive_globs: list[str],
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    """
+    Graceful fallback adapter for non-Python PRs (JS/TS/Java/Go/etc.).
+    Builds a file-level heuristic graph and flags ACs for static/human QA without crashing.
+    """
+    changed = vcs["changed_files"]
+    nodes = [
+        {
+            "id": f,
+            "label": PurePosixPath(f).name,
+            "type": "file",
+            "file": f,
+            "is_modified": True,
+            "is_sensitive": any(PurePosixPath(f).match(p) for p in sensitive_globs if p.strip()),
+            "is_impacted": False,
+        }
+        for f in sorted(changed)
+    ]
+    graph_result = {"ast_mode": "file_diff_heuristic", "nodes": nodes, "edges": []}
+    graph_hash = _sha256_text(json.dumps(graph_result, sort_keys=True))
+
+    blast_summary = {
+        "ast_mode": "file_diff_heuristic",
+        "modified_symbols_count": len(changed),
+        "upstream_impacted_count": 0,
+        "impacted_nodes": [],
+        "graph_hash": graph_hash,
+    }
+
+    items: list[dict[str, Any]] = []
+    detailed: list[dict[str, Any]] = []
+    for idx, ac_text in enumerate(acs, start=1):
+        ac_id = f"AC-{idx}"
+        msg = "Non-Python PR routed to static invariant fallback; requires human QA verification."
+        items.append(
+            {
+                "ac_id": ac_id,
+                "status": "NEEDS_HUMAN_QA",
+                "evidence_hash": _sha256_text(ac_text),
+                "summary": msg,
+            }
+        )
+        detailed.append(
+            {
+                "ac_id": ac_id,
+                "criterion_text": ac_text,
+                "status": "NEEDS_HUMAN_QA",
+                "generated_test": None,
+                "logs": msg,
+            }
+        )
+
+    acceptance_param = {
+        "verification_mode": "STATIC_INVARIANT_VERIFIED",
+        "blind_prompt_hash": _sha256_text("\n".join(acs)),
+        "summary_counts": {
+            "pass": 0,
+            "fail_ac": 0,
+            "harness_error": 0,
+            "needs_human_qa": len(acs),
+        },
+        "items": items,
+    }
+    return acceptance_param, blast_summary, graph_result, detailed
 @app.get("/health")
 async def health_check() -> dict[str, Any]:
     return {
         "status": "ok",
-        "service": "gatekeeper-backend",
+        "service": "pr-verification-gatekeeper",
         "sandbox": await asyncio.to_thread(get_sandbox_status),
     }
 
 
-@app.post("/api/sandbox/run")
-async def run_sandbox_only(payload: SandboxRunRequest) -> dict[str, Any]:
-    """Direct sandbox endpoint for testing pytest execution without calling GitHub or Gemini."""
-    return await asyncio.to_thread(
-        run_pytest_sandbox,
-        target_filename=payload.filename,
-        file_content=payload.file_content,
-        test_filename=payload.test_filename,
-        test_code=payload.test_code,
-        timeout_seconds=payload.timeout_seconds,
+@app.post("/api/analyze")
+async def analyze_pull_request(payload: AnalyzeRequest) -> dict[str, Any]:
+    vcs = await _fetch_vcs_context(payload.pr_url)
+
+    # Idempotency check on (repository, pull_request_ref, head_commit_sha)
+    idem_key = f"{vcs['repository']}:{vcs['pull_request_ref']}:{vcs['head_commit_sha']}"
+    if idem_key in _IDEMPOTENCY_INDEX and payload.inline_policy is None:
+        cached_run_id = _IDEMPOTENCY_INDEX[idem_key]
+        if cached_run_id in _RUN_STORE:
+            return _RUN_STORE[cached_run_id]
+
+    try:
+        policy_bundle = load_active_policy(
+            inline_policy=payload.inline_policy,
+            repo_policy_raw=vcs["repo_policy_raw"],
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Policy configuration error: {exc}") from exc
+
+    active_policy = policy_bundle["policy"]
+    all_sensitive_globs = list(active_policy.get("global_sensitive_globs", []))
+    for rule in active_policy.get("scope", []):
+        all_sensitive_globs.extend(rule.get("sensitive_globs", []))
+
+    ticket_ref = payload.ticket_ref.strip() or f"PR-{vcs['pull_request_ref']}"
+    acs = _normalize_acceptance_criteria(
+        payload.acceptance_criteria,
+        payload.ticket_text,
+        vcs["pr_title"],
+        vcs["pr_body"],
     )
+    detected_langs = _detect_languages(vcs["changed_files"])
+    primary_py = _select_primary_python_target(vcs["changed_files"], vcs["patches"])
+
+    if primary_py:
+        adapter_used = "python_live_adapter"
+        acceptance_param, blast_summary, graph_result, detailed_acs = await _run_python_adapter(
+            vcs=vcs,
+            target_py=primary_py,
+            ticket_ref=ticket_ref,
+            acs=acs,
+            sensitive_globs=all_sensitive_globs,
+            execute_tests=payload.execute_tests,
+        )
+    else:
+        adapter_used = "generic_static_fallback"
+        acceptance_param, blast_summary, graph_result, detailed_acs = _run_generic_fallback_adapter(
+            vcs=vcs,
+            acs=acs,
+            sensitive_globs=all_sensitive_globs,
+        )
+
+    scope_param = evaluate_scope_compliance(
+        changed_files=vcs["changed_files"],
+        ticket_domain=payload.domain_hint,
+        policy=active_policy,
+        graph_result=graph_result,
+    )
+
+    gate_decision_param = evaluate_gate_decision(
+        acceptance_param=acceptance_param,
+        blast_radius_param=blast_summary,
+        scope_param=scope_param,
+        policy=active_policy,
+    )
+
+    parameters_snapshot = {
+        "1_acceptance_verification": acceptance_param,
+        "2_blast_radius": blast_summary,
+        "3_scope_compliance": scope_param,
+        "4_gate_decision": gate_decision_param,
+    }
+    pm_summary = await asyncio.to_thread(summarize_evidence, parameters_snapshot)
+
+    provenance = {
+        "repository": vcs["repository"],
+        "pull_request_ref": vcs["pull_request_ref"],
+        "head_commit_sha": vcs["head_commit_sha"],
+        "base_commit_sha": vcs["base_commit_sha"],
+        "ticket_source": payload.ticket_source,
+        "ticket_ref": ticket_ref,
+        "detected_languages": detected_langs,
+        "adapter_used": adapter_used,
+        "policy_version": policy_bundle["policy_version"],
+        "policy_hash": policy_bundle["policy_hash"],
+    }
+
+    signed_receipt = build_signed_receipt(
+        provenance=provenance,
+        acceptance_param=acceptance_param,
+        blast_radius_param=blast_summary,
+        scope_param=scope_param,
+        gate_decision_param=gate_decision_param,
+        pm_summary=pm_summary,
+    )
+
+    receipt_id = signed_receipt["receipt_id"]
+    run_payload: dict[str, Any] = {
+        "run_id": receipt_id,
+        "receipt": signed_receipt,
+        "graph": graph_result,
+        "ac_details": detailed_acs,
+    }
+
+    _RUN_STORE[receipt_id] = run_payload
+    _RECEIPT_STORE[receipt_id] = signed_receipt
+    _IDEMPOTENCY_INDEX[idem_key] = receipt_id
+
+    if callable(save_audit_receipt):
+        await asyncio.to_thread(save_audit_receipt, payload.pr_url, signed_receipt)
+
+    return run_payload
 
 
 @app.post("/api/audit")
-async def run_pr_audit(payload: AuditRequest) -> dict[str, Any]:
-    diff_start = time.perf_counter()
-    pr_data = await fetch_github_pr_data(payload.pr_url)
-    diff_ms = round((time.perf_counter() - diff_start) * 1000)
+async def legacy_audit_alias(payload: AnalyzeRequest) -> dict[str, Any]:
+    """Backward-compatible alias pointing to /api/analyze."""
+    return await analyze_pull_request(payload)
 
-    jira_context = payload.jira_ticket.strip()
-    if not jira_context:
-        description = pr_data["body"].strip() or "No PR description provided."
-        jira_context = f"PR Title: {pr_data['title']}\n\nPR Description:\n{description}"
 
-    audit_start = time.perf_counter()
-    audit_result = await asyncio.to_thread(
-        generate_gatekeeper_audit,
-        pr_diff=pr_data["pr_diff"],
-        file_content=pr_data["file_content"],
-        filename=pr_data["filename"],
-        jira_ticket=jira_context,
-    )
-    audit_ms = round((time.perf_counter() - audit_start) * 1000)
+@app.get("/api/runs/{run_id}")
+async def get_run_by_id(run_id: str) -> dict[str, Any]:
+    if run_id not in _RUN_STORE:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found.")
+    return _RUN_STORE[run_id]
 
-    if not payload.execute_tests:
-        sandbox_result: dict[str, Any] = {
-            "sandbox_id": "sandbox://skipped",
-            "sandbox_mode": "skipped",
-            "verdict": "SKIPPED",
-            "passed": None,
-            "exit_code": None,
-            "exit_tag": "SKIPPED",
-            "repro_cmd": f"pytest {audit_result.get('test_filename', 'test_gatekeeper_audit.py')} --tb=short",
-            "sandbox_ms": 0,
-            "summary": {"total": 0, "passed": 0, "failed": 0, "errors": 0, "skipped": 0},
-            "trace": "Sandbox execution skipped (execute_tests=false).",
-            "warning": "",
-        }
-    elif audit_result.get("test_filename") == "test_fallback.py":
-        sandbox_result = {
-            "sandbox_id": "sandbox://skipped-agent-error",
-            "sandbox_mode": "skipped",
-            "verdict": "HARNESS_ERROR",
-            "passed": False,
-            "exit_code": None,
-            "exit_tag": "AGENT FALLBACK",
-            "repro_cmd": "pytest test_fallback.py --tb=short",
-            "sandbox_ms": 0,
-            "summary": {"total": 0, "passed": 0, "failed": 0, "errors": 1, "skipped": 0},
-            "trace": audit_result.get("vulnerability_reason", "LLM audit failed to generate tests."),
-            "warning": "Skipped sandbox run because the audit agent returned its error fallback.",
-        }
-    else:
-        sandbox_result = await asyncio.to_thread(
-            run_pytest_sandbox,
-            target_filename=pr_data["filename"],
-            file_content=pr_data["file_content"],
-            test_filename=audit_result["test_filename"],
-            test_code=audit_result["test_code"],
-        )
 
-    final_verdict, gatekeeper_passed, block_reasons = _compute_final_verdict(
-        execute_tests=payload.execute_tests,
-        sandbox_result=sandbox_result,
-        audit_result=audit_result,
-    )
+@app.get("/api/receipts/{receipt_id}/verify")
+async def verify_receipt_endpoint(receipt_id: str) -> dict[str, Any]:
+    receipt = _RECEIPT_STORE.get(receipt_id)
+    if not receipt:
+        raise HTTPException(status_code=404, detail=f"Receipt '{receipt_id}' not found.")
+    return verify_receipt_integrity(receipt)
 
-    sandbox_ms = int(sandbox_result.get("sandbox_ms", 0))
-    owner = pr_data["owner"]
-    repo = pr_data["repo"]
-    pull_number = pr_data["pull_number"]
 
-    return {
-        "meta": f"{owner}/{repo} · PR #{pull_number} · python/pytest",
-        "head_sha": pr_data["head_sha"],
-        "head_ref": pr_data["head_ref"],
-        "filename": pr_data["filename"],
-        "changed_files": pr_data["changed_files"],
-        "verdict": final_verdict,
-        "passed": gatekeeper_passed,
-        "block_reasons": block_reasons,
-        "timings": {
-            "diff_ms": diff_ms,
-            "audit_ms": audit_ms,
-            "sandbox_ms": sandbox_ms,
-            "total_ms": diff_ms + audit_ms + sandbox_ms,
-        },
-        "sandbox": sandbox_result,
-        **audit_result,
-    }
+
