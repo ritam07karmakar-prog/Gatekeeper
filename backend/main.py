@@ -16,8 +16,10 @@ load_dotenv()
 
 try:
     from backend.agent import generate_gatekeeper_audit # type: ignore
+    from backend.sandbox import get_sandbox_status, run_pytest_sandbox # type: ignore
 except ImportError:
     from agent import generate_gatekeeper_audit
+    from sandbox import get_sandbox_status, run_pytest_sandbox
 
 PR_URL_PATTERN = re.compile(
     r"^https?://(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)(?:[/?#].*)?$"
@@ -26,8 +28,8 @@ GITHUB_API_BASE = "https://api.github.com"
 
 app = FastAPI(
     title="Gatekeeper API",
-    description="FastAPI backend for deterministic PR verification & Gemini adversarial auditing",
-    version="0.1.0",
+    description="FastAPI backend for deterministic PR verification, Gemini auditing, and isolated pytest execution",
+    version="0.2.0",
 )
 
 app.add_middleware(
@@ -45,6 +47,21 @@ class AuditRequest(BaseModel):
         default="",
         description="Optional Jira ticket description and Acceptance Criteria",
     )
+    execute_tests: bool = Field(
+        default=True,
+        description="When true, executes generated pytest code inside the isolated sandbox",
+    )
+
+
+class SandboxRunRequest(BaseModel):
+    filename: str = Field(..., description="Target Python module path, e.g., billing/prorate.py")
+    file_content: str = Field(..., description="Full Python source code of the target file")
+    test_filename: str = Field(
+        default="test_gatekeeper_audit.py",
+        description="Filename for the pytest script",
+    )
+    test_code: str = Field(..., description="Standalone pytest script to execute")
+    timeout_seconds: int = Field(default=15, ge=1, le=60)
 
 
 def _parse_github_pr_url(pr_url: str) -> tuple[str, str, int]:
@@ -201,8 +218,25 @@ async def fetch_github_pr_data(pr_url: str) -> dict[str, Any]:
 
 
 @app.get("/health")
-async def health_check() -> dict[str, str]:
-    return {"status": "ok", "service": "gatekeeper-backend"}
+async def health_check() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "service": "gatekeeper-backend",
+        "sandbox": await asyncio.to_thread(get_sandbox_status),
+    }
+
+
+@app.post("/api/sandbox/run")
+async def run_sandbox_only(payload: SandboxRunRequest) -> dict[str, Any]:
+    """Direct sandbox endpoint for testing pytest execution without calling GitHub or Gemini."""
+    return await asyncio.to_thread(
+        run_pytest_sandbox,
+        target_filename=payload.filename,
+        file_content=payload.file_content,
+        test_filename=payload.test_filename,
+        test_code=payload.test_code,
+        timeout_seconds=payload.timeout_seconds,
+    )
 
 
 @app.post("/api/audit")
@@ -226,6 +260,44 @@ async def run_pr_audit(payload: AuditRequest) -> dict[str, Any]:
     )
     audit_ms = round((time.perf_counter() - audit_start) * 1000)
 
+    if not payload.execute_tests:
+        sandbox_result: dict[str, Any] = {
+            "sandbox_id": "sandbox://skipped",
+            "sandbox_mode": "skipped",
+            "verdict": "SKIPPED",
+            "passed": None,
+            "exit_code": None,
+            "exit_tag": "SKIPPED",
+            "repro_cmd": f"pytest {audit_result.get('test_filename', 'test_gatekeeper_audit.py')} --tb=short",
+            "sandbox_ms": 0,
+            "summary": {"total": 0, "passed": 0, "failed": 0, "errors": 0, "skipped": 0},
+            "trace": "Sandbox execution skipped (execute_tests=false).",
+            "warning": "",
+        }
+    elif audit_result.get("test_filename") == "test_fallback.py":
+        sandbox_result = {
+            "sandbox_id": "sandbox://skipped-agent-error",
+            "sandbox_mode": "skipped",
+            "verdict": "HARNESS_ERROR",
+            "passed": False,
+            "exit_code": None,
+            "exit_tag": "AGENT FALLBACK",
+            "repro_cmd": "pytest test_fallback.py --tb=short",
+            "sandbox_ms": 0,
+            "summary": {"total": 0, "passed": 0, "failed": 0, "errors": 1, "skipped": 0},
+            "trace": audit_result.get("vulnerability_reason", "LLM audit failed to generate tests."),
+            "warning": "Skipped sandbox run because the audit agent returned its error fallback.",
+        }
+    else:
+        sandbox_result = await asyncio.to_thread(
+            run_pytest_sandbox,
+            target_filename=pr_data["filename"],
+            file_content=pr_data["file_content"],
+            test_filename=audit_result["test_filename"],
+            test_code=audit_result["test_code"],
+        )
+
+    sandbox_ms = int(sandbox_result.get("sandbox_ms", 0))
     owner = pr_data["owner"]
     repo = pr_data["repo"]
     pull_number = pr_data["pull_number"]
@@ -235,9 +307,14 @@ async def run_pr_audit(payload: AuditRequest) -> dict[str, Any]:
         "head_sha": pr_data["head_sha"],
         "head_ref": pr_data["head_ref"],
         "filename": pr_data["filename"],
+        "verdict": sandbox_result["verdict"],
+        "passed": sandbox_result["passed"],
         "timings": {
-            "diff_ms": diff_ms,
+            "diff_ms": diff_ms, 
             "audit_ms": audit_ms,
+            "sandbox_ms": sandbox_ms,
+            "total_ms": diff_ms + audit_ms + sandbox_ms,
         },
+        "sandbox": sandbox_result,
         **audit_result,
     }
