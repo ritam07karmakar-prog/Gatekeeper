@@ -315,15 +315,7 @@
         </nav>
 
         <div class="flex items-center gap-gutter-sm">
-          <button
-  id="robot-toggle-btn"
-  type="button"
-  aria-label="Toggle robot mascot"
-  title="Hide robot"
-  class="inline-flex items-center justify-center w-9 h-9 rounded bg-light-surface-container text-light-on-surface border border-light-outline-variant hover:border-light-outline transition-colors"
->
-  <span id="robot-toggle-icon" class="material-symbols-outlined text-title-md" aria-hidden="true">smart_toy</span>
-</button>
+          
           <button
             id="theme-toggle-btn"
             type="button"
@@ -1062,103 +1054,6 @@ Merge blocked before human code review.</code></pre>
 
     <!-- Interactive Preset & Command Bar Logic -->
     <script type="module" src="./app.ts"></script>
-    <!-- Small Scroll & Mouse-Tracking Robot Mascot -->
-    <div id="scroll-robot-container" class="fixed bottom-0 z-50 pointer-events-none transition-transform duration-200" style="left: 2rem;">
-      <div id="scroll-robot" class="pointer-events-auto relative cursor-pointer select-none">
-        <!-- SVG recreation of id-d2b0-1-image.jpg -->
-        <svg id="robot-svg" width="64" height="68" viewBox="0 0 160 170" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <radialGradient id="body-grad" cx="45%" cy="35%" r="60%">
-              <stop offset="0%" stop-color="#ffffff"/>
-              <stop offset="75%" stop-color="#e8ecf2"/>
-              <stop offset="100%" stop-color="#ccd4e0"/>
-            </radialGradient>
-            <linearGradient id="visor-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#14171a"/>
-              <stop offset="40%" stop-color="#1c2026"/>
-              <stop offset="100%" stop-color="#0a0c0e"/>
-            </linearGradient>
-            <radialGradient id="ear-grad" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stop-color="#bbf2ff"/>
-              <stop offset="50%" stop-color="#38bdf8"/>
-              <stop offset="100%" stop-color="#0284c7"/>
-            </radialGradient>
-            <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation="3" result="blur"/>
-              <feComposite in="SourceGraphic" in2="blur" operator="over"/>
-            </filter>
-            <filter id="eye-glow" x="-50%" y="-50%" width="200%" height="200%">
-              <feGaussianBlur stdDeviation="2.5" result="blur"/>
-              <feMerge>
-                <feMergeNode in="blur"/>
-                <feMergeNode in="SourceGraphic"/>
-              </feMerge>
-            </filter>
-            <clipPath id="visor-clip">
-              <path d="M 64 26 C 92 23, 116 35, 115 54 C 114 73, 91 85, 63 88 C 35 91, 14 79, 15 60 C 16 41, 36 29, 64 26 Z"/>
-            </clipPath>
-          </defs>
-
-          <!-- Shadow -->
-          <ellipse cx="80" cy="162" rx="35" ry="6" fill="#1b1c18" opacity="0.22" id="robot-shadow" />
-
-          <!-- Left Leg -->
-          <path d="M 50 120 C 45 125, 45 155, 58 158 C 72 160, 75 140, 75 125 Z" fill="url(#body-grad)"/>
-          <ellipse cx="60" cy="153" rx="11" ry="2.5" fill="#38bdf8" filter="url(#glow)" opacity="0.8"/>
-
-          <!-- Right Leg -->
-          <path d="M 85 125 C 85 140, 88 160, 102 158 C 115 155, 115 125, 110 120 Z" fill="url(#body-grad)"/>
-          <ellipse cx="100" cy="153" rx="11" ry="2.5" fill="#38bdf8" filter="url(#glow)" opacity="0.8"/>
-
-          <!-- Left Arm (Resting) -->
-          <path d="M 45 105 C 32 108, 30 130, 42 135 C 50 132, 53 115, 48 105 Z" fill="url(#body-grad)"/>
-
-          <!-- Body / Torso -->
-          <path d="M 48 95 C 44 110, 48 140, 80 142 C 112 140, 116 110, 112 95 C 100 90, 60 90, 48 95 Z" fill="url(#body-grad)"/>
-
-          <!-- Glowing Neck Ring -->
-          <path d="M 52 97 Q 80 106 108 97" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" filter="url(#glow)" opacity="0.9"/>
-
-          <!-- Right Arm (Waving) -->
-          <g id="robot-arm-wave">
-            <path d="M 110 100 C 116 95, 138 85, 142 96 C 145 105, 128 120, 115 110 Z" fill="url(#body-grad)"/>
-            <ellipse cx="138" cy="94" rx="3.5" ry="5" fill="#38bdf8" filter="url(#glow)" opacity="0.8" transform="rotate(15 138 94)"/>
-          </g>
-
-          <!-- Head Group -->
-          <g id="robot-head">
-            <!-- Head Shape -->
-            <path d="M 80 12 C 122 12, 138 34, 136 62 C 134 90, 108 106, 80 106 C 52 106, 26 90, 24 62 C 22 34, 38 12, 80 12 Z" fill="url(#body-grad)"/>
-
-            <!-- Left Ear Indent -->
-            <g transform="translate(18, 54) rotate(-18)">
-              <ellipse cx="0" cy="0" rx="7" ry="12" fill="#1e293b" opacity="0.2"/>
-              <ellipse cx="0" cy="0" rx="5" ry="10" fill="url(#ear-grad)" filter="url(#glow)"/>
-              <ellipse cx="0" cy="0" rx="3" ry="7" fill="#ffffff" opacity="0.6"/>
-            </g>
-
-            <!-- Black Visor Face Screen -->
-            <path d="M 64 26 C 92 23, 116 35, 115 54 C 114 73, 91 85, 63 88 C 35 91, 14 79, 15 60 C 16 41, 36 29, 64 26 Z" fill="url(#visor-grad)" stroke="#2d3748" stroke-width="1"/>
-
-            <!-- Visor Highlights -->
-            <path d="M 35 38 C 55 28, 90 28, 108 40" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" opacity="0.15"/>
-
-            <!-- Eyes Group (Movable) -->
-            <g id="robot-eyes-tracking" clip-path="url(#visor-clip)">
-              <!-- Left Eye -->
-              <path id="left-eye" d="M 38 52 Q 47 43 56 52 Q 56 46 47 45 Q 38 46 38 52" fill="#22d3ee" filter="url(#eye-glow)"/>
-              <!-- Right Eye -->
-              <path id="right-eye" d="M 74 58 Q 83 49 92 58 Q 92 52 83 51 Q 74 52 74 58" fill="#22d3ee" filter="url(#eye-glow)"/>
-            </g>
-          </g>
-        </svg>
-
-        <!-- Speech Bubble (Appears on click/hover) -->
-        <div id="robot-bubble" class="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 bg-light-surface-container border border-light-outline-variant px-3 py-1.5 rounded-lg shadow-lg text-xs font-label text-light-on-surface whitespace-nowrap opacity-0 pointer-events-none transition-all duration-200 translate-y-1">
-          Tracking PRs! 🤖
-          <div class="absolute top-full left-1/2 -translate-x-1/2 -mt-1 w-2 h-2 rotate-45 bg-light-surface-container border-r border-b border-light-outline-variant"></div>
-        </div>
-      </div>
-    </div>
+   
   </body>
 </html>
