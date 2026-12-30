@@ -415,3 +415,80 @@ if (themeBtn) {
     }, 2500);
   });
 })();
+// Audit History (Supabase via GET /api/runs & GET /api/receipts/{id}/verify)
+const API_BASE = ""; // e.g. "https://your-backend.onrender.com" if hosted separately
+
+interface AuditRunSummary {
+  receipt_id: string;
+  repository: string;
+  pull_request_ref: string;
+  head_commit_sha: string;
+  adapter_used: string;
+  decision: "BLOCKED" | "NEEDS_HUMAN_QA" | "READY_FOR_QA";
+  created_at: string;
+}
+
+async function loadAuditHistory(): Promise<void> {
+  const listEl = document.getElementById("audit-history-list");
+  if (!listEl) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/runs?limit=20`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data: { runs: AuditRunSummary[] } = await res.json();
+
+    if (!data.runs || data.runs.length === 0) {
+      listEl.innerHTML = `<p class="font-mono text-mono-sm text-light-on-surface-variant">No audits stored yet.</p>`;
+      return;
+    }
+
+    listEl.innerHTML = data.runs
+      .map(
+        (run) => `
+        <div class="p-3 rounded border border-light-outline-variant bg-light-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div class="font-mono text-mono-sm text-light-on-surface">${run.repository} · PR #${run.pull_request_ref}</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant">${run.head_commit_sha.slice(0, 7)} · ${run.adapter_used}</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="font-label text-label-sm px-2 py-0.5 rounded border border-light-outline-variant">${run.decision}</span>
+            <button
+              type="button"
+              data-verify-id="${run.receipt_id}"
+              class="px-2 py-1 rounded border border-light-outline font-mono text-mono-sm hover:border-light-primary transition-colors"
+            >
+              Verify Signature
+            </button>
+          </div>
+        </div>`
+      )
+      .join("");
+
+    listEl.querySelectorAll<HTMLButtonElement>("[data-verify-id]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-verify-id");
+        if (!id) return;
+        btn.textContent = "Verifying...";
+        try {
+          const verifyRes = await fetch(`${API_BASE}/api/receipts/${id}/verify`);
+          const result: { receipt_id: string; valid: boolean } = await verifyRes.json();
+          btn.textContent = result.valid ? "Valid ✓" : "Invalid ✗";
+        } catch {
+          btn.textContent = "Error";
+        }
+      });
+    });
+  } catch (err) {
+    console.warn("Failed to load audit history:", err);
+    listEl.innerHTML = `<p class="font-mono text-mono-sm text-light-on-surface-variant">Could not reach /api/runs.</p>`;
+  }
+}
+
+const refreshHistoryBtn = document.getElementById("refresh-history-btn");
+if (refreshHistoryBtn) {
+  refreshHistoryBtn.addEventListener("click", () => {
+    void loadAuditHistory();
+  });
+}
+
+void loadAuditHistory();

@@ -824,6 +824,30 @@ Merge blocked before human code review.</code></pre>
               </div>
             </div>
           </article>
+          <!-- Audit History (loaded from Supabase via /api/runs) -->
+<section
+  id="audit-history-section"
+  aria-label="Audit History"
+  class="rounded bg-light-surface-container-lowest border border-light-outline p-gutter-lg flex flex-col gap-gutter-md"
+>
+  <div class="flex items-center justify-between gap-gutter-sm">
+    <h3 class="font-headline text-title-md text-light-on-surface">
+      Audit History
+    </h3>
+    <button
+      id="refresh-history-btn"
+      type="button"
+      class="px-gutter-md py-gutter-xs rounded border border-light-outline-variant font-mono text-mono-sm text-light-on-surface-variant hover:text-light-on-surface hover:border-light-outline transition-colors"
+    >
+      Refresh
+    </button>
+  </div>
+  <div id="audit-history-list" class="flex flex-col gap-gutter-sm">
+    <p class="font-mono text-mono-sm text-light-on-surface-variant">
+      No audits loaded yet.
+    </p>
+  </div>
+</section>
         </div>
       </section>
 
