@@ -15,8 +15,8 @@ from pydantic import BaseModel, Field
 load_dotenv()
 
 try:
-    from backend.agent import generate_gatekeeper_audit # type: ignore
-    from backend.sandbox import get_sandbox_status, run_pytest_sandbox # type: ignore
+    from backend.agent import generate_gatekeeper_audit  # pyright: ignore[reportMissingImports]
+    from backend.sandbox import get_sandbox_status, run_pytest_sandbox  # pyright: ignore[reportMissingImports]
 except ImportError:
     from agent import generate_gatekeeper_audit
     from sandbox import get_sandbox_status, run_pytest_sandbox
@@ -186,6 +186,7 @@ async def fetch_github_pr_data(pr_url: str) -> dict[str, Any]:
             target_file = _select_target_python_file(files_json)
             filename = target_file["filename"]
             pr_diff = target_file["patch"]
+            changed_files = [f.get("filename", "") for f in files_json if f.get("filename")]
 
             # 3. Fetch full file content at head_sha
             encoded_path = quote(filename, safe="/")
@@ -212,9 +213,43 @@ async def fetch_github_pr_data(pr_url: str) -> dict[str, Any]:
         "title": title,
         "body": body,
         "filename": filename,
+        "changed_files": changed_files,
         "pr_diff": pr_diff,
         "file_content": file_content,
     }
+
+
+def _compute_final_verdict(
+    execute_tests: bool,
+    sandbox_result: dict[str, Any],
+    audit_result: dict[str, Any],
+) -> tuple[str, bool, list[str]]:
+    """Combines sandbox exit status with Jira AC fulfillment and scope-creep checks."""
+    block_reasons: list[str] = []
+
+    if not audit_result.get("jira_ac_met", False):
+        block_reasons.append("Jira Acceptance Criteria not fully satisfied.")
+
+    if audit_result.get("scope_creep_detected", False):
+        block_reasons.append("Scope creep detected (changes unrelated to linked Jira ticket).")
+
+    if not execute_tests:
+        if block_reasons:
+            return "BLOCKED", False, block_reasons
+        return "SKIPPED", True, []
+
+    sandbox_verdict = sandbox_result.get("verdict", "BLOCKED")
+    if sandbox_verdict == "HARNESS_ERROR":
+        block_reasons.insert(0, "Test harness or generated import error in sandbox.")
+        return "HARNESS_ERROR", False, block_reasons
+
+    if not sandbox_result.get("passed", False):
+        block_reasons.insert(0, "One or more pytest assertions failed in sandbox.")
+
+    if block_reasons:
+        return "BLOCKED", False, block_reasons
+
+    return "PASSED", True, []
 
 
 @app.get("/health")
@@ -297,6 +332,12 @@ async def run_pr_audit(payload: AuditRequest) -> dict[str, Any]:
             test_code=audit_result["test_code"],
         )
 
+    final_verdict, gatekeeper_passed, block_reasons = _compute_final_verdict(
+        execute_tests=payload.execute_tests,
+        sandbox_result=sandbox_result,
+        audit_result=audit_result,
+    )
+
     sandbox_ms = int(sandbox_result.get("sandbox_ms", 0))
     owner = pr_data["owner"]
     repo = pr_data["repo"]
@@ -307,10 +348,12 @@ async def run_pr_audit(payload: AuditRequest) -> dict[str, Any]:
         "head_sha": pr_data["head_sha"],
         "head_ref": pr_data["head_ref"],
         "filename": pr_data["filename"],
-        "verdict": sandbox_result["verdict"],
-        "passed": sandbox_result["passed"],
+        "changed_files": pr_data["changed_files"],
+        "verdict": final_verdict,
+        "passed": gatekeeper_passed,
+        "block_reasons": block_reasons,
         "timings": {
-            "diff_ms": diff_ms, 
+            "diff_ms": diff_ms,
             "audit_ms": audit_ms,
             "sandbox_ms": sandbox_ms,
             "total_ms": diff_ms + audit_ms + sandbox_ms,
