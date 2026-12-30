@@ -286,132 +286,80 @@ if (themeBtn) {
     applyTheme(!document.documentElement.classList.contains("dark"));
   });
 }
-// Robot Mascot Logic: Mouse-tracking eyes & Scroll tracking
-(() => {
-  const robotContainer = document.getElementById("scroll-robot-container");
-  const robotEl = document.getElementById("scroll-robot");
-  const robotEyes = document.getElementById("robot-eyes-tracking");
-  const robotBubble = document.getElementById("robot-bubble");
+// Audit History (Supabase via GET /api/runs & GET /api/receipts/{id}/verify)
+const API_BASE = ""; // e.g. "https://your-backend.onrender.com" if hosted separately
 
-  if (!robotContainer || !robotEl || !robotEyes) return;
-  const robotToggleBtn = document.getElementById("robot-toggle-btn");
-  const robotToggleIcon = document.getElementById("robot-toggle-icon");
+interface AuditRunSummary {
+  receipt_id: string;
+  repository: string;
+  pull_request_ref: string;
+  head_commit_sha: string;
+  adapter_used: string;
+  decision: "BLOCKED" | "NEEDS_HUMAN_QA" | "READY_FOR_QA";
+  created_at: string;
+}
 
-  function applyRobotVisibility(isHidden: boolean): void {
-    robotContainer!.hidden = isHidden;
-    if (robotToggleIcon) {
-      robotToggleIcon.textContent = isHidden ? "smart_toy" : "smart_toy";
-      robotToggleIcon.style.opacity = isHidden ? "0.4" : "1";
+async function loadAuditHistory(): Promise<void> {
+  const listEl = document.getElementById("audit-history-list");
+  if (!listEl) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/runs?limit=20`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data: { runs: AuditRunSummary[] } = await res.json();
+
+    if (!data.runs || data.runs.length === 0) {
+      listEl.innerHTML = `<p class="font-mono text-mono-sm text-light-on-surface-variant">No audits stored yet.</p>`;
+      return;
     }
-    if (robotToggleBtn) {
-      robotToggleBtn.title = isHidden ? "Show robot" : "Hide robot";
-      robotToggleBtn.setAttribute("aria-pressed", isHidden ? "false" : "true");
-    }
-    localStorage.setItem("gk-robot-hidden", isHidden ? "true" : "false");
-  }
 
-  // Load saved preference on page open
-  const savedRobotHidden = localStorage.getItem("gk-robot-hidden") === "true";
-  applyRobotVisibility(savedRobotHidden);
+    listEl.innerHTML = data.runs
+      .map(
+        (run) => `
+        <div class="p-3 rounded border border-light-outline-variant bg-light-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div class="font-mono text-mono-sm text-light-on-surface">${run.repository} · PR #${run.pull_request_ref}</div>
+            <div class="font-mono text-mono-sm text-light-on-surface-variant">${run.head_commit_sha.slice(0, 7)} · ${run.adapter_used}</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="font-label text-label-sm px-2 py-0.5 rounded border border-light-outline-variant">${run.decision}</span>
+            <button
+              type="button"
+              data-verify-id="${run.receipt_id}"
+              class="px-2 py-1 rounded border border-light-outline font-mono text-mono-sm hover:border-light-primary transition-colors"
+            >
+              Verify Signature
+            </button>
+          </div>
+        </div>`
+      )
+      .join("");
 
-  if (robotToggleBtn) {
-    robotToggleBtn.addEventListener("click", () => {
-      applyRobotVisibility(!robotContainer!.hidden);
+    listEl.querySelectorAll<HTMLButtonElement>("[data-verify-id]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-verify-id");
+        if (!id) return;
+        btn.textContent = "Verifying...";
+        try {
+          const verifyRes = await fetch(`${API_BASE}/api/receipts/${id}/verify`);
+          const result: { receipt_id: string; valid: boolean } = await verifyRes.json();
+          btn.textContent = result.valid ? "Valid ✓" : "Invalid ✗";
+        } catch {
+          btn.textContent = "Error";
+        }
+      });
     });
+  } catch (err) {
+    console.warn("Failed to load audit history:", err);
+    listEl.innerHTML = `<p class="font-mono text-mono-sm text-light-on-surface-variant">Could not reach /api/runs.</p>`;
   }
+}
 
-  // 1. Scroll Position Tracking (moves left to right)
-  let lastScrollY = window.scrollY;
-  let targetXPercent = 0;
-  let currentXPercent = 0;
-  let isMoving = false;
-  let movingTimeout: ReturnType<typeof setTimeout> | null = null;
-  let lastDirection: "right" | "left" = "right";
-
-  const updateRobotPosition = () => {
-    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
-    if (maxScroll <= 0) return;
-
-    const scrollFraction = window.scrollY / maxScroll;
-    
-    // Confine movement between 2rem (left) and calc(100% - 6rem) (right)
-    const paddingLeft = 32; // 2rem
-    const paddingRight = 96; // 6rem
-    const availableWidth = window.innerWidth - paddingLeft - paddingRight;
-    const targetLeft = paddingLeft + (scrollFraction * availableWidth);
-
-    // Determine direction
-    const currentScrollY = window.scrollY;
-    const direction = currentScrollY > lastScrollY ? "right" : currentScrollY < lastScrollY ? "left" : lastDirection;
-    lastScrollY = currentScrollY;
-    lastDirection = direction;
-
-    // Apply movement & flip direction facing
-    robotContainer.style.left = `${targetLeft}px`;
-    
-    if (direction === "left") {
-      robotEl.style.transform = "scaleX(-1)";
-    } else {
-      robotEl.style.transform = "scaleX(1)";
-    }
-
-    // Walking animation toggle
-    if (!isMoving) {
-      isMoving = true;
-      robotEl.classList.add("robot-moving");
-    }
-
-    if (movingTimeout) clearTimeout(movingTimeout);
-    movingTimeout = setTimeout(() => {
-      isMoving = false;
-      robotEl.classList.remove("robot-moving");
-    }, 150);
-  };
-
-  window.addEventListener("scroll", updateRobotPosition, { passive: true });
-  window.addEventListener("resize", updateRobotPosition, { passive: true });
-  // Set initial position
-  updateRobotPosition();
-
-  // 2. Mouse Tracking Eyes
-  document.addEventListener("mousemove", (e: MouseEvent) => {
-    const rect = robotEyes.getBoundingClientRect();
-    const eyeCenterX = rect.left + rect.width / 2;
-    const eyeCenterY = rect.top + rect.height / 2;
-
-    const dx = e.clientX - eyeCenterX;
-    const dy = e.clientY - eyeCenterY;
-    const distance = Math.hypot(dx, dy);
-
-    // Limit eye movement inside the visor bounding box
-    const maxEyeOffset = 4.5;
-    const scale = distance > 0 ? Math.min(maxEyeOffset, distance * 0.03) / distance : 0;
-    const moveX = dx * scale;
-    const moveY = dy * scale;
-
-    robotEyes.style.transform = `translate(${moveX}px, ${moveY}px)`;
+const refreshHistoryBtn = document.getElementById("refresh-history-btn");
+if (refreshHistoryBtn) {
+  refreshHistoryBtn.addEventListener("click", () => {
+    void loadAuditHistory();
   });
+}
 
-  // 3. Fun Interaction Messages
-  const phrases = [
-    "Analyzing diffs... 🔍",
-    "Adversarial test generated! ⚡",
-    "Eyes on the code! 👀",
-    "Looking for ZeroDivision errors! 🤖",
-    "Sandbox isolated! 🔒",
-    "Keep scrolling! 🚀",
-  ];
-
-  robotEl.addEventListener("click", () => {
-    if (!robotBubble) return;
-    const randomPhrase = phrases[Math.floor(Math.random() * phrases.length)];
-    robotBubble.textContent = randomPhrase;
-    robotBubble.classList.remove("opacity-0", "translate-y-1");
-    robotBubble.classList.add("opacity-100", "translate-y-0");
-
-    setTimeout(() => {
-      robotBubble.classList.add("opacity-0", "translate-y-1");
-      robotBubble.classList.remove("opacity-100", "translate-y-0");
-    }, 2500);
-  });
-})();
+void loadAuditHistory();

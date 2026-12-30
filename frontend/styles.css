@@ -181,9 +181,7 @@ header nav a:focus-visible::after {
   }
 }
 
-.gk-spin {
-  animation: gk-spin 0.8s linear infinite;
-}
+
 
 /* --------------------------------------------------------------------------
    PR Trust Scorecard & Code Panes
@@ -412,112 +410,6 @@ html.dark .text-light-on-secondary-container {
 
 html.dark .text-accent-rust {
   color: #ffb59d !important;
-}
-
-/* --------------------------------------------------------------------------
-   Robot Mascot Animations & Polish
-   -------------------------------------------------------------------------- */
-#scroll-robot-container {
-  will-change: transform, left;
-  transition: left 0.15s cubic-bezier(0.25, 1, 0.5, 1);
-}
-
-#scroll-robot {
-  animation: robot-idle-bob 3s ease-in-out infinite alternate;
-  transition: filter 180ms ease;
-}
-
-#scroll-robot:hover {
-  filter: brightness(1.03);
-}
-
-#robot-svg {
-  filter: drop-shadow(0 6px 10px rgba(27, 28, 24, 0.18));
-}
-
-html.dark #robot-svg {
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.5));
-}
-
-#robot-arm-wave {
-  transform-origin: 115px 105px;
-  animation: robot-wave 2.2s ease-in-out infinite alternate;
-}
-
-#robot-head {
-  transform-origin: 80px 100px;
-  animation: robot-head-sway 6s ease-in-out infinite alternate;
-}
-
-#robot-eyes-tracking {
-  will-change: transform;
-  transition: transform 0.08s ease-out;
-}
-
-@keyframes robot-idle-bob {
-  0% {
-    transform: translateY(0);
-  }
-  100% {
-    transform: translateY(-5px);
-  }
-}
-
-@keyframes robot-wave {
-  0% {
-    transform: rotate(0deg);
-  }
-  25% {
-    transform: rotate(10deg);
-  }
-  50% {
-    transform: rotate(-4deg);
-  }
-  75% {
-    transform: rotate(12deg);
-  }
-  100% {
-    transform: rotate(2deg);
-  }
-}
-
-@keyframes robot-head-sway {
-  0% {
-    transform: rotate(-1.5deg);
-  }
-  100% {
-    transform: rotate(2deg);
-  }
-}
-
-.robot-moving {
-  animation: robot-walk-bob 0.4s linear infinite !important;
-}
-
-@keyframes robot-walk-bob {
-  0%,
-  100% {
-    transform: translateY(0) rotate(1deg);
-  }
-  50% {
-    transform: translateY(-4px) rotate(-1deg);
-  }
-}
-
-#robot-bubble {
-  box-shadow: 0 6px 18px rgba(27, 28, 24, 0.12);
-}
-
-html.dark #robot-bubble {
-  background-color: #1f201c !important;
-  color: #e4e2dd !important;
-  border-color: #43493b !important;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
-}
-
-html.dark #robot-bubble div {
-  background-color: #1f201c !important;
-  border-color: #43493b !important;
 }
 
 /* --------------------------------------------------------------------------
