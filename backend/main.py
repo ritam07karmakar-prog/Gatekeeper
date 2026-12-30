@@ -2,6 +2,7 @@ import asyncio
 import os
 import re
 import time
+from core import db
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import quote
@@ -279,6 +280,21 @@ async def run_pr_audit(payload: AuditRequest) -> dict[str, Any]:
     diff_start = time.perf_counter()
     pr_data = await fetch_github_pr_data(payload.pr_url)
     diff_ms = round((time.perf_counter() - diff_start) * 1000)
+    repository = f"{pr_data['owner']}/{pr_data['repo']}"
+    pull_request_ref = str(pr_data["pull_number"])
+    head_commit_sha = pr_data["head_sha"]
+    policy_hash = "default"  # replace when your policy hasher is wired in
+
+    # Check Supabase for an existing signed receipt (idempotency cache)
+    cached = await asyncio.to_thread(
+        db.get_cached_receipt,
+        repository,
+        pull_request_ref,
+        head_commit_sha,
+        policy_hash,
+    )
+    if cached is not None:
+        return {**cached, "cached": True}
 
     jira_context = payload.jira_ticket.strip()
     if not jira_context:
@@ -343,7 +359,7 @@ async def run_pr_audit(payload: AuditRequest) -> dict[str, Any]:
     repo = pr_data["repo"]
     pull_number = pr_data["pull_number"]
 
-    return {
+    result = {
         "meta": f"{owner}/{repo} · PR #{pull_number} · python/pytest",
         "head_sha": pr_data["head_sha"],
         "head_ref": pr_data["head_ref"],
@@ -361,3 +377,22 @@ async def run_pr_audit(payload: AuditRequest) -> dict[str, Any]:
         "sandbox": sandbox_result,
         **audit_result,
     }
+
+    # Save the receipt to Supabase before returning
+    await asyncio.to_thread(db.save_signed_receipt, result)
+    return {**result, "cached": False}
+@app.get("/api/runs")
+async def get_runs(limit: int = 20):
+    runs = await asyncio.to_thread(db.list_recent_receipts, limit)
+    return {"runs": runs}
+
+
+@app.get("/api/receipts/{receipt_id}/verify")
+async def verify_receipt_endpoint(receipt_id: str):
+    stored = await asyncio.to_thread(db.get_receipt_by_id, receipt_id)
+    if not stored:
+        return {"receipt_id": receipt_id, "valid": False}
+   # Re-enable once backend/core/receipt.py is added:
+    # is_valid = receipt.verify_receipt(stored)
+    # return {"receipt_id": receipt_id, "valid": is_valid}
+    return {"receipt_id": receipt_id, "valid": False, "error": "receipt.py not added yet"}
