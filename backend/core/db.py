@@ -62,6 +62,32 @@ def get_cached_receipt(
         return None
 
 
+def get_latest_receipt_for_pr(
+    repository: str,
+    pull_request_ref: str,
+) -> dict[str, Any] | None:
+    """Returns the most recent stored receipt_json for a PR URL, or None."""
+    client = get_supabase_client()
+    if client is None:
+        return None
+
+    try:
+        response = (
+            client.table(_TABLE_NAME)
+            .select("receipt_json")
+            .eq("repository", repository)
+            .eq("pull_request_ref", pull_request_ref)
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        rows = response.data or []
+        return rows[0]["receipt_json"] if rows else None
+    except Exception as exc:
+        logger.warning("get_latest_receipt_for_pr failed: %s", exc)
+        return None
+
+
 def save_signed_receipt(signed_receipt: dict[str, Any]) -> dict[str, Any] | None:
     """Extracts index fields from the 4-Parameter Signed Receipt and inserts into Supabase."""
     client = get_supabase_client()

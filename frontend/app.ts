@@ -158,7 +158,10 @@ const errorText = document.getElementById("live-error-text");
 const errorCloseBtn = document.getElementById("live-error-close");
 
 const nodes = document.querySelectorAll<HTMLElement>(".pipeline-node");
-const card = document.getElementById("scorecard-article") as HTMLElement;
+const card = (
+  document.getElementById("scorecard-article") ??
+  document.querySelector<HTMLElement>('article[data-component-id="card-elevated"]')
+) as HTMLElement | null;
 
 const verdictBadge = document.getElementById("verdict-badge")!;
 const verdictIcon = document.getElementById("verdict-icon")!;
@@ -265,7 +268,7 @@ function animateScore(target: number): void {
 
 function applyVerdictTone(tone: "pass" | "warn" | "block"): void {
   if (tone === "pass") {
-    card.style.borderColor = "#2A4900";
+    if (card) card.style.borderColor = "#2A4900";
     verdictBadge.className =
       "inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container border border-light-primary";
     verdictIcon.textContent = "verified";
@@ -277,7 +280,7 @@ function applyVerdictTone(tone: "pass" | "warn" | "block"): void {
     traceIcon.className = "material-symbols-outlined text-label-lg text-dark-primary";
     traceIcon.textContent = "check_circle";
   } else if (tone === "warn") {
-    card.style.borderColor = "#C2410C";
+    if (card) card.style.borderColor = "#C2410C";
     verdictBadge.className =
       "inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container text-accent-rust border border-accent-rust";
     verdictIcon.textContent = "person_search";
@@ -289,7 +292,7 @@ function applyVerdictTone(tone: "pass" | "warn" | "block"): void {
     traceIcon.className = "material-symbols-outlined text-label-lg text-dark-tertiary";
     traceIcon.textContent = "info";
   } else {
-    card.style.borderColor = "#a21e1eff";
+    if (card) card.style.borderColor = "#a21e1eff";
     verdictBadge.className =
       "inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-error-container text-light-on-error-container border border-light-error";
     verdictIcon.textContent = "block";
@@ -695,7 +698,7 @@ async function loadRunById(runId: string): Promise<void> {
     const data: AnalyzeResponse = await res.json();
     urlInput.value = `https://github.com/${data.receipt.provenance.repository}/pull/${data.receipt.provenance.pull_request_ref}`;
     renderLiveAnalysis(data);
-    card.scrollIntoView({ behavior: "smooth", block: "start" });
+    card?.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (err) {
     showError(err instanceof Error ? err.message : "Could not load stored run.");
   }
