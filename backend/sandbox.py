@@ -354,6 +354,7 @@ def run_pytest_sandbox(
     test_code: str,
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
     prefer_docker: bool | None = None,
+    extra_files: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """
     Executes a generated pytest suite against a target Python file inside an
@@ -428,6 +429,20 @@ def run_pytest_sandbox(
     try:
         with tempfile.TemporaryDirectory(prefix="gatekeeper_sbx_") as tmp_dir:
             workspace_dir = Path(tmp_dir)
+
+            # Write optional sibling repo files so cross-module imports resolve
+            if extra_files:
+                for raw_extra_path, extra_content in extra_files.items():
+                    try:
+                        extra_rel = _sanitize_relative_path(raw_extra_path, "")
+                    except ValueError:
+                        continue
+                    if not extra_rel.parts or extra_rel == test_rel:
+                        continue
+                    _ensure_package_inits(workspace_dir, extra_rel)
+                    extra_dest = workspace_dir / Path(*extra_rel.parts)
+                    extra_dest.parent.mkdir(parents=True, exist_ok=True)
+                    extra_dest.write_text(extra_content, encoding="utf-8")
 
             # Write target file & package __init__.py markers
             _ensure_package_inits(workspace_dir, target_rel)

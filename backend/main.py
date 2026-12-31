@@ -40,14 +40,27 @@ except ImportError:
     from sandbox import get_sandbox_status, run_pytest_sandbox
     from scope_guard import evaluate_scope_compliance
 
-# Optional teammate persistence layer (fails gracefully until db.py is wired)
+# Optional Supabase persistence layer (gracefully degrades to in-memory if unconfigured)
 try:
-    from backend.db import save_audit_receipt  # pyright: ignore[reportMissingImports]
+    from backend.core.db import (  # pyright: ignore[reportMissingImports]
+        get_cached_receipt,
+        get_receipt_by_id,
+        list_recent_receipts,
+        save_signed_receipt,
+    )
 except ImportError:
     try:
-        from db import save_audit_receipt  # pyright: ignore[reportMissingImports]
+        from core.db import (  # pyright: ignore[reportMissingImports]
+            get_cached_receipt,
+            get_receipt_by_id,
+            list_recent_receipts,
+            save_signed_receipt,
+        )
     except ImportError:
-        save_audit_receipt = None  # type: ignore
+        get_cached_receipt = None  # type: ignore
+        get_receipt_by_id = None  # type: ignore
+        list_recent_receipts = None  # type: ignore
+        save_signed_receipt = None  # type: ignore
 
 PR_URL_PATTERN = re.compile(
     r"^https?://(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)(?:[/?#].*)?$"
@@ -106,7 +119,7 @@ def _parse_github_pr_url(pr_url: str) -> tuple[str, str, int]:
     if not match:
         raise HTTPException(
             status_code=400,
-            detail="Invalid GitHub PR URL. Expected: https://github.com{owner}/{repo}/pull/{pull_number}",
+            detail="Invalid GitHub PR URL. Expected: https://github.com/{owner}/{repo}/pull/{pull_number}",
         )
     owner, repo, pull_number = match.groups()
     return owner, repo, int(pull_number)
@@ -129,8 +142,15 @@ def _raise_for_github_error(resp: httpx.Response, context: str) -> None:
         return
     if resp.status_code == 404:
         raise HTTPException(status_code=404, detail=f"GitHub resource not found while {context}.")
-    if resp.status_code in (403, 429):
-        detail = f"GitHub API rate limit or permission error while {context}."
+    if resp.status_code in (401, 403, 429):
+        gh_msg = ""
+        try:
+            gh_msg = (resp.json() or {}).get("message", "")
+        except Exception:
+            gh_msg = ""
+        detail = f"GitHub API error ({resp.status_code}) while {context}."
+        if gh_msg:
+            detail += f" GitHub says: '{gh_msg}'."
         if not os.getenv("GITHUB_TOKEN", "").strip():
             detail += " Configure GITHUB_TOKEN in .env to increase rate limit."
         raise HTTPException(status_code=resp.status_code, detail=detail)
@@ -402,6 +422,7 @@ async def _run_python_adapter(
                 file_content=file_content,
                 test_filename=f"test_{ac_id.lower().replace('-', '_')}.py",
                 test_code=check["pytest_code"],
+                extra_files=vcs["file_contents"],
             )
 
             sbx_verdict = sbx.get("verdict", "BLOCKED")
@@ -549,6 +570,30 @@ async def analyze_pull_request(payload: AnalyzeRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=f"Policy configuration error: {exc}") from exc
 
     active_policy = policy_bundle["policy"]
+    policy_hash = policy_bundle["policy_hash"]
+
+    # Check Supabase cache for an existing receipt matching this PR + policy
+    if payload.inline_policy is None and callable(get_cached_receipt):
+        cached_receipt = await asyncio.to_thread(
+            get_cached_receipt,
+            vcs["repository"],
+            vcs["pull_request_ref"],
+            vcs["head_commit_sha"],
+            policy_hash,
+        )
+        if cached_receipt:
+            cached_id = cached_receipt["receipt_id"]
+            _RECEIPT_STORE[cached_id] = cached_receipt
+            cached_payload: dict[str, Any] = {
+                "run_id": cached_id,
+                "receipt": cached_receipt,
+                "graph": None,
+                "ac_details": [],
+                "cached": True,
+            }
+            _RUN_STORE[cached_id] = cached_payload
+            return cached_payload
+
     all_sensitive_globs = list(active_policy.get("global_sensitive_globs", []))
     for rule in active_policy.get("scope", []):
         all_sensitive_globs.extend(rule.get("sensitive_globs", []))
@@ -637,8 +682,8 @@ async def analyze_pull_request(payload: AnalyzeRequest) -> dict[str, Any]:
     _RECEIPT_STORE[receipt_id] = signed_receipt
     _IDEMPOTENCY_INDEX[idem_key] = receipt_id
 
-    if callable(save_audit_receipt):
-        await asyncio.to_thread(save_audit_receipt, payload.pr_url, signed_receipt)
+    if callable(save_signed_receipt):
+        await asyncio.to_thread(save_signed_receipt, signed_receipt)
 
     return run_payload
 
@@ -649,16 +694,53 @@ async def legacy_audit_alias(payload: AnalyzeRequest) -> dict[str, Any]:
     return await analyze_pull_request(payload)
 
 
+@app.get("/api/runs")
+async def list_runs(limit: int = 20) -> dict[str, Any]:
+    safe_limit = max(1, min(limit, 100))
+    if callable(list_recent_receipts):
+        db_runs = await asyncio.to_thread(list_recent_receipts, safe_limit)
+        if db_runs:
+            return {"runs": db_runs}
+
+    # In-memory fallback when Supabase is unconfigured or empty
+    memory_runs = [
+        {
+            "receipt_id": r["receipt_id"],
+            "repository": r["provenance"]["repository"],
+            "pull_request_ref": r["provenance"]["pull_request_ref"],
+            "head_commit_sha": r["provenance"]["head_commit_sha"],
+            "adapter_used": r["provenance"]["adapter_used"],
+            "decision": r["parameters"]["4_gate_decision"]["decision"],
+            "created_at": r["generated_at"],
+        }
+        for r in reversed(list(_RECEIPT_STORE.values()))
+    ][:safe_limit]
+    return {"runs": memory_runs}
+
+
 @app.get("/api/runs/{run_id}")
 async def get_run_by_id(run_id: str) -> dict[str, Any]:
-    if run_id not in _RUN_STORE:
-        raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found.")
-    return _RUN_STORE[run_id]
+    if run_id in _RUN_STORE:
+        return _RUN_STORE[run_id]
+    if callable(get_receipt_by_id):
+        db_receipt = await asyncio.to_thread(get_receipt_by_id, run_id)
+        if db_receipt:
+            return {
+                "run_id": db_receipt["receipt_id"],
+                "receipt": db_receipt,
+                "graph": None,
+                "ac_details": [],
+            }
+    raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found.")
 
 
 @app.get("/api/receipts/{receipt_id}/verify")
 async def verify_receipt_endpoint(receipt_id: str) -> dict[str, Any]:
     receipt = _RECEIPT_STORE.get(receipt_id)
+    if not receipt and callable(get_receipt_by_id):
+        receipt = await asyncio.to_thread(get_receipt_by_id, receipt_id)
+        if receipt:
+            _RECEIPT_STORE[receipt_id] = receipt
     if not receipt:
         raise HTTPException(status_code=404, detail=f"Receipt '{receipt_id}' not found.")
     return verify_receipt_integrity(receipt)

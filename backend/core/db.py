@@ -134,3 +134,4 @@ def list_recent_receipts(limit: int = 20) -> list[dict[str, Any]]:
         return response.data or []
     except Exception as exc:
         logger.warning("list_recent_receipts failed: %s", exc)
+        return []

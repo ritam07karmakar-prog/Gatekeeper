@@ -25,6 +25,16 @@ def _get_model_name() -> str:
     return model
 
 
+def _get_temperature(default: float = 0.1) -> float:
+    raw = os.getenv("LLM_TEMPERATURE", "").strip()
+    if not raw:
+        return default
+    try:
+        return max(0.0, min(1.0, float(raw)))
+    except ValueError:
+        return default
+
+
 # --- Pydantic Schemas for LLM Job #1: Blind Spec -> Check Translator ---
 
 class AcceptanceCriterionCheck(BaseModel):
@@ -121,7 +131,7 @@ Strict Rules:
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
                 response_schema=BlindSpecSynthesis,
-                temperature=0.1,
+                temperature=_get_temperature(0.1),
             ),
         )
 
@@ -181,7 +191,7 @@ Write a crisp, factual 2-3 sentence summary based strictly on the deterministic 
         response = client.models.generate_content(
             model=model_name,
             contents=prompt,
-            config=types.GenerateContentConfig(temperature=0.2),
+            config=types.GenerateContentConfig(temperature=_get_temperature(0.2)),
         )
         return (response.text or "").strip()
     except Exception:
