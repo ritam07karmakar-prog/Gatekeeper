@@ -2,9 +2,20 @@ from pathlib import PurePosixPath
 from typing import Any
 import networkx as nx
 
+def _matches_glob(filepath: str, pattern: str) -> bool:
+    clean = pattern.strip()
+    if not clean:
+        return False
+    path = PurePosixPath(filepath.lstrip("/"))
+    if path.match(clean):
+        return True
+    if clean.startswith("**/") and path.match(clean[3:]):
+        return True
+    return False
+
+
 def _matches_any(filepath: str, globs: list[str]) -> bool:
-    path = PurePosixPath(filepath)
-    return any(path.match(pattern) for pattern in globs if pattern.strip())
+    return any(_matches_glob(filepath, pattern) for pattern in globs)
 
 def evaluate_scope_compliance(
     changed_files: list[str],
@@ -77,7 +88,7 @@ def evaluate_scope_compliance(
 
         matched_rule_id: str | None = None
         for glob_pat, rid in rule_lookup:
-            if PurePosixPath(filepath).match(glob_pat):
+            if _matches_glob(filepath, glob_pat):
                 matched_rule_id = rid
                 break
 

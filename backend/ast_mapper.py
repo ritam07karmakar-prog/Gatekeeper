@@ -278,5 +278,14 @@ def build_blast_radius_graph(
 
 
 def _matches_any_glob(filepath: str, patterns: list[str]) -> bool:
-    path = PurePosixPath(filepath)
-    return any(path.match(pat) for pat in patterns if pat.strip())
+    path = PurePosixPath(filepath.lstrip("/"))
+    for pat in patterns:
+        clean = pat.strip()
+        if not clean:
+            continue
+        if path.match(clean):
+            return True
+        # Handle leading "**/" when file is at repo root (e.g., "billing/prorate.py")
+        if clean.startswith("**/") and path.match(clean[3:]):
+            return True
+    return False

@@ -15,7 +15,12 @@ def _get_client() -> genai.Client:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not configured in environment.")
-    return genai.Client(api_key=api_key)
+    # Prevent stale local proxy env vars (e.g. GOOGLE_GEMINI_BASE_URL=http://localhost:20128)
+    # from hijacking Google Gemini API requests.
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(base_url="https://generativelanguage.googleapis.com"),
+    )
 
 
 def _get_model_name() -> str:

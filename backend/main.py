@@ -337,7 +337,8 @@ async def _run_python_adapter(
     receipt_items: list[dict[str, Any]] = []
     detailed_ac_results: list[dict[str, Any]] = []
 
-    if synthesis.get("error"):
+    if synthesis.get("error") or (acs and not synthesis.get("checks")):
+        err_msg = synthesis.get("error") or "Blind test synthesis returned zero checks for provided ACs."
         counts["harness_error"] = len(acs)
         for idx, ac_text in enumerate(acs, start=1):
             ac_id = f"AC-{idx}"
@@ -345,8 +346,8 @@ async def _run_python_adapter(
                 {
                     "ac_id": ac_id,
                     "status": "HARNESS_ERROR",
-                    "evidence_hash": _sha256_text(synthesis["error"]),
-                    "summary": f"Blind test synthesis error: {synthesis['error']}",
+                    "evidence_hash": _sha256_text(err_msg),
+                    "summary": f"Blind test synthesis error: {err_msg}",
                 }
             )
             detailed_ac_results.append(
@@ -355,7 +356,7 @@ async def _run_python_adapter(
                     "criterion_text": ac_text,
                     "status": "HARNESS_ERROR",
                     "generated_test": None,
-                    "logs": synthesis["error"],
+                    "logs": err_msg,
                 }
             )
     else:
@@ -406,12 +407,22 @@ async def _run_python_adapter(
 
             if not execute_tests:
                 counts["needs_human_qa"] += 1
+                msg = "Sandbox execution disabled by request (execute_tests=false)."
                 receipt_items.append(
                     {
                         "ac_id": ac_id,
                         "status": "NEEDS_HUMAN_QA",
                         "evidence_hash": _sha256_text(check["pytest_code"]),
-                        "summary": "Sandbox execution disabled by request (execute_tests=false).",
+                        "summary": msg,
+                    }
+                )
+                detailed_ac_results.append(
+                    {
+                        "ac_id": ac_id,
+                        "criterion_text": check["criterion_text"],
+                        "status": "NEEDS_HUMAN_QA",
+                        "generated_test": check["pytest_code"],
+                        "logs": msg,
                     }
                 )
                 continue
@@ -582,17 +593,23 @@ async def analyze_pull_request(payload: AnalyzeRequest) -> dict[str, Any]:
             policy_hash,
         )
         if cached_receipt:
-            cached_id = cached_receipt["receipt_id"]
-            _RECEIPT_STORE[cached_id] = cached_receipt
-            cached_payload: dict[str, Any] = {
-                "run_id": cached_id,
-                "receipt": cached_receipt,
-                "graph": None,
-                "ac_details": [],
-                "cached": True,
-            }
-            _RUN_STORE[cached_id] = cached_payload
-            return cached_payload
+            cached_counts = (
+                cached_receipt.get("parameters", {})
+                .get("1_acceptance_verification", {})
+                .get("summary_counts", {})
+            )
+            if int(cached_counts.get("harness_error", 0)) == 0:
+                cached_id = cached_receipt["receipt_id"]
+                _RECEIPT_STORE[cached_id] = cached_receipt
+                cached_payload: dict[str, Any] = {
+                    "run_id": cached_id,
+                    "receipt": cached_receipt,
+                    "graph": None,
+                    "ac_details": [],
+                    "cached": True,
+                }
+                _RUN_STORE[cached_id] = cached_payload
+                return cached_payload
 
     all_sensitive_globs = list(active_policy.get("global_sensitive_globs", []))
     for rule in active_policy.get("scope", []):
@@ -680,10 +697,10 @@ async def analyze_pull_request(payload: AnalyzeRequest) -> dict[str, Any]:
 
     _RUN_STORE[receipt_id] = run_payload
     _RECEIPT_STORE[receipt_id] = signed_receipt
-    _IDEMPOTENCY_INDEX[idem_key] = receipt_id
-
-    if callable(save_signed_receipt):
-        await asyncio.to_thread(save_signed_receipt, signed_receipt)
+    if acceptance_param["summary_counts"]["harness_error"] == 0:
+        _IDEMPOTENCY_INDEX[idem_key] = receipt_id
+        if callable(save_signed_receipt):
+            await asyncio.to_thread(save_signed_receipt, signed_receipt)
 
     return run_payload
 

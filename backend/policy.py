@@ -57,6 +57,10 @@ def load_active_policy(
                 "No policy provided in request/repo and GATEKEEPER_POLICY_PATH is not set."
             )
         policy_file = Path(env_path)
+        if not policy_file.exists() and not policy_file.is_absolute():
+            backend_relative = Path(__file__).resolve().parent / env_path
+            if backend_relative.exists():
+                policy_file = backend_relative
         if not policy_file.exists():
             raise FileNotFoundError(f"Configured GATEKEEPER_POLICY_PATH not found: {env_path}")
         raw_data = json.loads(policy_file.read_text(encoding="utf-8"))
