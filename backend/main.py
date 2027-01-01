@@ -567,56 +567,7 @@ async def health_check() -> dict[str, Any]:
 
 @app.post("/api/analyze")
 async def analyze_pull_request(payload: AnalyzeRequest) -> dict[str, Any]:
-    owner, repo, pull_number = _parse_github_pr_url(payload.pr_url)
-    pr_cache_key = f"{owner}/{repo}:{pull_number}"
-    is_default_request = (
-        not payload.acceptance_criteria
-        and not payload.ticket_text.strip()
-        and not payload.domain_hint.strip()
-        and payload.inline_policy is None
-        and payload.execute_tests
-    )
-
-    # Fast pre-fetch cache hit: return stored run immediately without re-running GitHub/LLM/sandbox
-    if is_default_request:
-        cached_run_id = _PR_LATEST_INDEX.get(pr_cache_key)
-        if cached_run_id and cached_run_id in _RUN_STORE:
-            return {**_RUN_STORE[cached_run_id], "cached": True}
-
-        if callable(get_latest_receipt_for_pr):
-            db_receipt = await asyncio.to_thread(
-                get_latest_receipt_for_pr,
-                f"{owner}/{repo}",
-                str(pull_number),
-            )
-            if db_receipt:
-                db_counts = (
-                    db_receipt.get("parameters", {})
-                    .get("1_acceptance_verification", {})
-                    .get("summary_counts", {})
-                )
-                if int(db_counts.get("harness_error", 0)) == 0:
-                    db_id = db_receipt["receipt_id"]
-                    _RECEIPT_STORE[db_id] = db_receipt
-                    _PR_LATEST_INDEX[pr_cache_key] = db_id
-                    cached_payload: dict[str, Any] = {
-                        "run_id": db_id,
-                        "receipt": db_receipt,
-                        "graph": None,
-                        "ac_details": [],
-                        "cached": True,
-                    }
-                    _RUN_STORE[db_id] = cached_payload
-                    return cached_payload
-
     vcs = await _fetch_vcs_context(payload.pr_url)
-
-    # Idempotency check on (repository, pull_request_ref, head_commit_sha)
-    idem_key = f"{vcs['repository']}:{vcs['pull_request_ref']}:{vcs['head_commit_sha']}"
-    if idem_key in _IDEMPOTENCY_INDEX and payload.inline_policy is None:
-        cached_run_id = _IDEMPOTENCY_INDEX[idem_key]
-        if cached_run_id in _RUN_STORE:
-            return _RUN_STORE[cached_run_id]
 
     try:
         policy_bundle = load_active_policy(
@@ -661,13 +612,24 @@ async def analyze_pull_request(payload: AnalyzeRequest) -> dict[str, Any]:
     for rule in active_policy.get("scope", []):
         all_sensitive_globs.extend(rule.get("sensitive_globs", []))
 
-    ticket_ref = payload.ticket_ref.strip() or f"PR-{vcs['pull_request_ref']}"
+        ticket_ref = payload.ticket_ref.strip() or f"PR-{vcs['pull_request_ref']}"
     acs = _normalize_acceptance_criteria(
         payload.acceptance_criteria,
         payload.ticket_text,
         vcs["pr_title"],
         vcs["pr_body"],
     )
+
+    ac_hash = _sha256_text("\n".join(acs))
+    idem_key = (
+        f"{vcs['repository']}:{vcs['pull_request_ref']}:{vcs['head_commit_sha']}:"
+        f"{policy_hash}:{payload.domain_hint.strip().lower()}:{ac_hash}"
+    )
+    if idem_key in _IDEMPOTENCY_INDEX and payload.inline_policy is None:
+        cached_run_id = _IDEMPOTENCY_INDEX[idem_key]
+        if cached_run_id in _RUN_STORE:
+            return {**_RUN_STORE[cached_run_id], "cached": True}
+
     detected_langs = _detect_languages(vcs["changed_files"])
     primary_py = _select_primary_python_target(vcs["changed_files"], vcs["patches"])
 
@@ -745,12 +707,10 @@ async def analyze_pull_request(payload: AnalyzeRequest) -> dict[str, Any]:
     _RECEIPT_STORE[receipt_id] = signed_receipt
     if acceptance_param["summary_counts"]["harness_error"] == 0:
         _IDEMPOTENCY_INDEX[idem_key] = receipt_id
-        _PR_LATEST_INDEX[pr_cache_key] = receipt_id
         if callable(save_signed_receipt):
             await asyncio.to_thread(save_signed_receipt, signed_receipt)
 
     return run_payload
-
 
 @app.post("/api/audit")
 async def legacy_audit_alias(payload: AnalyzeRequest) -> dict[str, Any]:

@@ -112,10 +112,8 @@ def evaluate_scope_compliance(
             classification = "OUT_OF_SCOPE_SENSITIVE"
             out_of_scope_sensitive_count += 1
         else:
-            # Non-sensitive file outside explicit allowed_globs
-            classification = "IN_SCOPE" if not allowed_globs else "INDIRECT_SENSITIVE"
-            if classification == "INDIRECT_SENSITIVE":
-                indirect_sensitive_count += 1
+            # Non-sensitive file outside explicit allowed_globs (no sensitive violation)
+            classification = "IN_SCOPE"
 
         findings.append(
             {
